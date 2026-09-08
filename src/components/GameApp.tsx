@@ -12,7 +12,7 @@ import {
   type EliminationReason,
 } from "@/lib/types";
 import type { PlayerProfile } from "@/lib/library";
-import { createDeck, saveGame, type GameEventInput } from "@/app/actions";
+import { createDeck, getPlayersWithDecks, saveGame, type GameEventInput } from "@/app/actions";
 import {
   createTournament,
   markPodStarted,
@@ -87,7 +87,6 @@ export default function GameApp({
 }) {
   const [libraryPlayers, setLibraryPlayers] = useState<PlayerProfile[]>(initialPlayers);
   const [players, setPlayers] = useState<Player[] | null>(null);
-  useWakeLock(Boolean(players));
   useConfirmUnload(Boolean(players));
   const [homeScreen, setHomeScreen] = useState<HomeScreen>("welcome");
   const [damage, setDamage] = useState<Record<string, Record<string, number>>>({});
@@ -125,6 +124,12 @@ export default function GameApp({
   );
   const [activeTournamentId, setActiveTournamentId] = useState<string | null>(null);
   const [tournamentOrganizerPlayerId, setTournamentOrganizerPlayerId] = useState<string | null>(null);
+  // Keeps the screen awake for the entire New Game / Tournament flow —
+  // picking players, seats, decks, readying up, waiting on a bracket round
+  // — not just once a live game itself starts. Those setup screens are
+  // exactly where someone's most likely to be passing a phone around the
+  // table (or just staring at it waiting) with no taps for a while.
+  useWakeLock(Boolean(players) || Boolean(tournamentPod) || homeScreen !== "welcome");
   const [tournamentJoinWinnerName, setTournamentJoinWinnerName] = useState<string | null>(null);
   const [bracketStartRound, setBracketStartRound] = useState(1);
   const [activeGameSessionId, setActiveGameSessionId] = useState<string | null>(null);
@@ -752,6 +757,13 @@ export default function GameApp({
         await reportPodResult(tournamentPod.podId, gameId, winner.profileId);
       }
       if (activeGameSessionId) endActiveGame(activeGameSessionId).catch(() => {});
+      // The "Nth time this commander's hit the table" line on TableSetupScreen
+      // reads gamesPlayed/wins off libraryPlayers, which otherwise only
+      // gets touched by explicit CRUD edits — without this, playing the
+      // same deck again shows the stats from before this game ever saved.
+      getPlayersWithDecks()
+        .then(setLibraryPlayers)
+        .catch(() => {});
       setShowEndGame(false);
       setVictoryFlourish(winner.name);
     } catch (e) {
