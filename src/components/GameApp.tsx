@@ -81,9 +81,11 @@ const LIVE_SNAPSHOT_PUSH_MS = 20000;
 export default function GameApp({
   initialPlayers,
   initialTournamentPod,
+  wrappedYear = null,
 }: {
   initialPlayers: PlayerProfile[];
   initialTournamentPod?: TournamentPodContext;
+  wrappedYear?: number | null;
 }) {
   const [libraryPlayers, setLibraryPlayers] = useState<PlayerProfile[]>(initialPlayers);
   const [players, setPlayers] = useState<Player[] | null>(null);
@@ -870,6 +872,7 @@ export default function GameApp({
           onGameHistory={() => setHomeScreen("gameHistory")}
           onTournament={() => setHomeScreen("tournamentSetup")}
           liveGamesCount={liveGames.length}
+          wrappedYear={wrappedYear}
           onViewLiveGames={() => setHomeScreen("liveGames")}
         />
         {showEraseActiveGameConfirm && (

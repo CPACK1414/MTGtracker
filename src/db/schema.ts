@@ -81,6 +81,19 @@ export const dailyRecapSent = pgTable(
   (table) => [uniqueIndex("daily_recap_sent_player_date_idx").on(table.playerId, table.summaryDate)]
 );
 
+export const wrappedEmailSent = pgTable(
+  "wrapped_email_sent",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    year: integer("year").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("wrapped_email_sent_player_year_idx").on(table.playerId, table.year)]
+);
+
 export const commanderDamage = pgTable("commander_damage", {
   id: uuid("id").primaryKey().defaultRandom(),
   gameId: uuid("game_id")

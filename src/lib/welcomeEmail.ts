@@ -1,8 +1,8 @@
 import sgMail from "@sendgrid/mail";
 import { escapeHtml } from "@/lib/dailyRecap";
 
-const FROM_ADDRESS = { email: "cpack14@gmail.com", name: "MTG Game Tracker" };
-const APP_URL = "https://mtg-tracker-kappa.vercel.app";
+export const FROM_ADDRESS = { email: "cpack14@gmail.com", name: "MTG Game Tracker" };
+export const APP_URL = "https://mtg-tracker-kappa.vercel.app";
 
 // Best-effort — a failed/unconfigured send shouldn't block adding or
 // editing a player, so this never throws. The boolean return just lets

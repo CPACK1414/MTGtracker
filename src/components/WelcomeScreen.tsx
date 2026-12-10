@@ -13,6 +13,7 @@ export default function WelcomeScreen({
   onTournament,
   liveGamesCount,
   onViewLiveGames,
+  wrappedYear = null,
 }: {
   activeGameSummary?: string | null;
   onContinueGame?: () => void;
@@ -23,6 +24,7 @@ export default function WelcomeScreen({
   onTournament: () => void;
   liveGamesCount: number;
   onViewLiveGames: () => void;
+  wrappedYear?: number | null;
 }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-10 px-6 py-10 text-center">
@@ -32,6 +34,18 @@ export default function WelcomeScreen({
       </div>
 
       <div className="flex w-full max-w-sm flex-col gap-3">
+        {wrappedYear && (
+          <a
+            href="/wrapped"
+            className="flex items-center gap-3 rounded-2xl bg-linear-to-r from-fuchsia-600 to-violet-700 px-5 py-3 text-left shadow-lg shadow-fuchsia-600/25 active:scale-95"
+          >
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center text-xl">🎁</span>
+            <span>
+              <span className="block text-base font-bold text-white">Your {wrappedYear} Wrapped is here</span>
+              <span className="block text-xs text-fuchsia-100/80">Your year at the table — tap to see it</span>
+            </span>
+          </a>
+        )}
         {liveGamesCount > 0 && (
           <button
             onClick={onViewLiveGames}

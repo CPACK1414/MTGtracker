@@ -16,7 +16,11 @@ export default auth((req) => {
     return NextResponse.next();
   }
   if (!req.auth) {
-    return NextResponse.redirect(new URL("/signin", req.nextUrl.origin));
+    const signIn = new URL("/signin", req.nextUrl.origin);
+    // Remember where they were headed (e.g. /wrapped from the Wrapped
+    // email) so sign-in lands them there instead of the home screen.
+    if (req.nextUrl.pathname !== "/") signIn.searchParams.set("next", req.nextUrl.pathname);
+    return NextResponse.redirect(signIn);
   }
   return NextResponse.next();
 });

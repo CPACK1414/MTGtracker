@@ -203,3 +203,45 @@ body {
   left: -4px;
   right: -4px;
 }
+
+/* MTG Wrapped story: each card's progress bar fills over the card's
+   duration, cards ease in, and background art drifts slowly. */
+@keyframes wrapped-progress {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+.wrapped-progress {
+  animation-name: wrapped-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes wrapped-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.wrapped-card {
+  animation: wrapped-card-in 450ms ease-out;
+}
+
+@keyframes wrapped-art-drift {
+  from {
+    transform: scale(1.05);
+  }
+  to {
+    transform: scale(1.18);
+  }
+}
+.wrapped-art {
+  animation: wrapped-art-drift 8s ease-out forwards;
+}
