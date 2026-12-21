@@ -24,7 +24,7 @@ import { endActiveGame, getLiveGames, pushActiveGameSnapshot, type LiveGameView 
 import { getLayoutTemplate, getValidRotations, gridTemplateAreas, type Rotation } from "@/lib/layout";
 import WelcomeScreen from "@/components/WelcomeScreen";
 import PodSetupScreen from "@/components/PodSetupScreen";
-import TableSetupScreen from "@/components/TableSetupScreen";
+import TableSetupScreen, { type SeatPreset } from "@/components/TableSetupScreen";
 import TournamentSetupScreen from "@/components/TournamentSetupScreen";
 import TournamentShareLinksScreen from "@/components/TournamentShareLinksScreen";
 import TournamentBracketScreen from "@/components/TournamentBracketScreen";
@@ -62,7 +62,8 @@ type HomeScreen =
   | "tournamentShareLinks"
   | "tournamentBracket"
   | "tournamentJoinComplete"
-  | "liveGames";
+  | "liveGames"
+  | "rematch";
 type CounterMap = Record<string, number>;
 type PendingChange = { life: number; commanderDamage: number; poison: number; radiation: number };
 
@@ -134,6 +135,10 @@ export default function GameApp({
   useWakeLock(Boolean(players) || Boolean(tournamentPod) || homeScreen !== "welcome");
   const [tournamentJoinWinnerName, setTournamentJoinWinnerName] = useState<string | null>(null);
   const [bracketStartRound, setBracketStartRound] = useState(1);
+  // Set by "Play Again" on the win screen: the finished game's seats (and,
+  // for "Same Decks", decks) and card rotations, so table setup opens
+  // already filled in.
+  const [rematch, setRematch] = useState<{ seats: SeatPreset[]; rotations: Rotation[] } | null>(null);
   const [activeGameSessionId, setActiveGameSessionId] = useState<string | null>(null);
   const [liveGames, setLiveGames] = useState<LiveGameView[]>([]);
 
@@ -507,6 +512,40 @@ export default function GameApp({
     eventsRef.current = [];
   }
 
+  // Captures the seats before resetToSetup wipes the game, then reopens
+  // table setup with everyone back in their spot. Same decks lands straight
+  // on Ready Up; new decks lands on each seat's deck list.
+  function playAgain(sameDecks: boolean) {
+    if (!players) return;
+    const seats: SeatPreset[] = players.map((p) => ({
+      playerId: p.profileId,
+      deckId: sameDecks ? p.deckId : null,
+    }));
+    const seatRotations = players.map((p) => rotations[p.id] ?? 0);
+    setVictoryFlourish(null);
+    resetToSetup(false);
+    setRematch({ seats, rotations: seatRotations });
+    setHomeScreen("rematch");
+  }
+
+  function addDeckToLibrary(
+    playerId: string,
+    name: string,
+    commander: string,
+    colors: string,
+    artCropUrl: string | null,
+    flavorText: string | null
+  ) {
+    return createDeck(playerId, name, commander, colors, artCropUrl, flavorText).then((deck) => {
+      setLibraryPlayers((prev) =>
+        prev.map((p) =>
+          p.id === playerId ? { ...p, decks: [...p.decks, { ...deck, gamesPlayed: 0, wins: 0 }] } : p
+        )
+      );
+      return deck;
+    });
+  }
+
   function rotatePlayer(id: string) {
     if (!players) return;
     const idx = players.findIndex((p) => p.id === id);
@@ -826,6 +865,32 @@ export default function GameApp({
     if (homeScreen === "tournamentJoinComplete") {
       return <TournamentJoinCompleteScreen winnerName={tournamentJoinWinnerName} />;
     }
+    if (homeScreen === "rematch" && rematch) {
+      const rematchPlayers = rematch.seats
+        .map((seat) => libraryPlayers.find((p) => p.id === seat.playerId))
+        .filter((p): p is PlayerProfile => Boolean(p));
+      // Someone was deleted between games — fall back to a normal new game.
+      if (rematchPlayers.length === rematch.seats.length) {
+        return (
+          <TableSetupScreen
+            key="rematch"
+            title="Play Again"
+            players={rematchPlayers}
+            initialSeats={rematch.seats}
+            initialRotations={rematch.rotations}
+            onBack={() => {
+              setRematch(null);
+              setHomeScreen("welcome");
+            }}
+            onStart={(selections, seatRotations) => {
+              setRematch(null);
+              startGame(selections, seatRotations);
+            }}
+            onAddDeck={addDeckToLibrary}
+          />
+        );
+      }
+    }
     if (homeScreen === "newGame") {
       return (
         <PodSetupScreen
@@ -1083,6 +1148,7 @@ export default function GameApp({
       {victoryFlourish && (
         <VictoryFlourish
           winnerName={victoryFlourish}
+          onPlayAgain={tournamentPod ? undefined : playAgain}
           onMainMenu={() => {
             const finishedPod = tournamentPod;
             setVictoryFlourish(null);

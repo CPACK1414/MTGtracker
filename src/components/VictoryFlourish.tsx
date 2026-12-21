@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 const CONFETTI_COLORS = ["#34d399", "#fbbf24", "#60a5fa", "#f472b6", "#a78bfa", "#f87171"];
 const CONFETTI_COUNT = 60;
@@ -8,10 +8,14 @@ const CONFETTI_COUNT = 60;
 export default function VictoryFlourish({
   winnerName,
   onMainMenu,
+  onPlayAgain,
 }: {
   winnerName: string;
   onMainMenu: () => void;
+  // Omitted for tournament games, where the bracket decides the next game.
+  onPlayAgain?: (sameDecks: boolean) => void;
 }) {
+  const [choosingDecks, setChoosingDecks] = useState(false);
   const pieces = useMemo(
     () =>
       Array.from({ length: CONFETTI_COUNT }, (_, i) => ({
@@ -56,12 +60,50 @@ export default function VictoryFlourish({
           {winnerName} wins!
         </p>
       </div>
-      <button
-        onClick={onMainMenu}
-        className="relative z-10 mt-8 rounded-2xl bg-emerald-500 px-8 py-4 text-lg font-bold text-white shadow-lg shadow-emerald-500/20 active:scale-95"
-      >
-        Main Menu
-      </button>
+      {choosingDecks && onPlayAgain ? (
+        <div className="relative z-10 mt-8 flex w-full max-w-xs flex-col items-stretch gap-3 px-6">
+          <p className="text-center text-sm font-semibold text-neutral-300">
+            Same seats, same players. What about decks?
+          </p>
+          <button
+            onClick={() => onPlayAgain(true)}
+            className="rounded-2xl bg-emerald-500 px-8 py-4 text-lg font-bold text-white shadow-lg shadow-emerald-500/20 active:scale-95"
+          >
+            Same Decks
+          </button>
+          <button
+            onClick={() => onPlayAgain(false)}
+            className="rounded-2xl bg-neutral-800 px-8 py-4 text-lg font-bold text-white active:scale-95"
+          >
+            New Decks
+          </button>
+          <button
+            onClick={() => setChoosingDecks(false)}
+            className="mt-1 text-sm font-semibold text-neutral-400"
+          >
+            ← Back
+          </button>
+        </div>
+      ) : (
+        <div className="relative z-10 mt-8 flex w-full max-w-xs flex-col items-stretch gap-3 px-6">
+          {onPlayAgain && (
+            <button
+              onClick={() => setChoosingDecks(true)}
+              className="rounded-2xl bg-emerald-500 px-8 py-4 text-lg font-bold text-white shadow-lg shadow-emerald-500/20 active:scale-95"
+            >
+              🔁 Play Again
+            </button>
+          )}
+          <button
+            onClick={onMainMenu}
+            className={`rounded-2xl px-8 py-4 text-lg font-bold text-white active:scale-95 ${
+              onPlayAgain ? "bg-neutral-800" : "bg-emerald-500 shadow-lg shadow-emerald-500/20"
+            }`}
+          >
+            Main Menu
+          </button>
+        </div>
+      )}
     </div>
   );
 }

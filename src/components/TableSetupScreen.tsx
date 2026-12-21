@@ -10,13 +10,23 @@ import DeckForm from "@/components/DeckForm";
 import DeckInfoModal from "@/components/DeckInfoModal";
 import { ordinal } from "@/lib/format";
 
+// A pre-filled seat for a rematch: who sits there and (for "same decks")
+// which deck they're on. A null deckId drops that seat at deck selection.
+export type SeatPreset = { playerId: string; deckId: string | null };
+
 export default function TableSetupScreen({
   players,
+  initialSeats,
+  initialRotations,
+  title = "Set Up Table",
   onBack,
   onStart,
   onAddDeck,
 }: {
   players: PlayerProfile[];
+  initialSeats?: SeatPreset[];
+  initialRotations?: Rotation[];
+  title?: string;
   onBack?: () => void;
   onStart: (ordered: PodSelection[], rotations: Rotation[]) => void;
   onAddDeck: (
@@ -31,13 +41,22 @@ export default function TableSetupScreen({
   const template = getLayoutTemplate(players.length);
 
   const [seatPlayerId, setSeatPlayerId] = useState<(string | null)[]>(() =>
-    players.map(() => null)
+    players.map((_, i) => initialSeats?.[i]?.playerId ?? null)
   );
-  const [seatDeckId, setSeatDeckId] = useState<(string | null)[]>(() => players.map(() => null));
+  // Only keep a preset deck that still exists — a deck deleted since the
+  // last game would otherwise leave the seat stuck on a deck it can't show.
+  const [seatDeckId, setSeatDeckId] = useState<(string | null)[]>(() =>
+    players.map((_, i) => {
+      const seat = initialSeats?.[i];
+      if (!seat?.deckId) return null;
+      const owner = players.find((p) => p.id === seat.playerId);
+      return owner?.decks.some((d) => d.id === seat.deckId) ? seat.deckId : null;
+    })
+  );
   const [seatReady, setSeatReady] = useState<boolean[]>(() => players.map(() => false));
   const [addingDeckAt, setAddingDeckAt] = useState<boolean[]>(() => players.map(() => false));
   const [rotations, setRotations] = useState<Rotation[]>(() =>
-    template.placements.map((p) => p.rotation)
+    template.placements.map((p, i) => initialRotations?.[i] ?? p.rotation)
   );
   const [showInfoAt, setShowInfoAt] = useState<boolean[]>(() => players.map(() => false));
 
@@ -146,7 +165,7 @@ export default function TableSetupScreen({
         ) : (
           <span className="w-12" />
         )}
-        <h1 className="text-base font-bold text-white">Set Up Table</h1>
+        <h1 className="text-base font-bold text-white">{title}</h1>
         <span className="w-12" />
       </header>
 
