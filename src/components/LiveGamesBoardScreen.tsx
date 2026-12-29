@@ -3,18 +3,22 @@
 import { useEffect, useState } from "react";
 import { getLiveGames, type LiveGameView } from "@/app/liveGameActions";
 import LiveSnapshotCard from "@/components/LiveSnapshotCard";
+import { useWakeLock } from "@/lib/useWakeLock";
 
-const POLL_MS = 20000;
+const POLL_MS = 5000;
 
 // A standalone, self-refreshing board meant to be left open on a TV or
 // tablet near the table — no navigation, no back button, nothing to
 // interact with. Point a browser at this URL once and forget about it.
 export default function LiveGamesBoardScreen({ initial }: { initial: LiveGameView[] }) {
   const [games, setGames] = useState(initial);
+  useWakeLock(true);
 
   useEffect(() => {
     const interval = setInterval(() => {
-      getLiveGames().then(setGames);
+      getLiveGames()
+        .then(setGames)
+        .catch(() => {});
     }, POLL_MS);
     return () => clearInterval(interval);
   }, []);
@@ -38,7 +42,7 @@ export default function LiveGamesBoardScreen({ initial }: { initial: LiveGameVie
         </div>
       )}
 
-      <p className="mt-10 text-center text-sm text-neutral-600">Updates every 20 seconds</p>
+      <p className="mt-10 text-center text-sm text-neutral-600">Updates every 5 seconds</p>
     </div>
   );
 }

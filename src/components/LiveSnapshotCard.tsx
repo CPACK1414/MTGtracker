@@ -1,12 +1,10 @@
 import type { LivePodSnapshot } from "@/lib/tournament";
 import { formatHoursMinutes } from "@/lib/format";
 
-function totalCommanderDamage(damage: Record<string, Record<string, number>>, playerId: string): number {
-  let total = 0;
-  for (const targets of Object.values(damage)) {
-    total += targets[playerId] ?? 0;
-  }
-  return total;
+// The most any single opponent's commander has dealt — that's the number
+// that kills at 21, so a sum across opponents would look scarier than it is.
+function topCommanderDamage(damage: Record<string, Record<string, number>>, playerId: string): number {
+  return Math.max(0, ...Object.values(damage).map((targets) => targets[playerId] ?? 0));
 }
 
 // Compact read-only life/damage/turn/elapsed-time display for one live
@@ -59,7 +57,7 @@ export default function LiveSnapshotCard({
               )}
             </span>
             <span className={`shrink-0 text-neutral-500 ${large ? "text-lg" : "text-xs"}`}>
-              CMD {totalCommanderDamage(snapshot.damage, p.id)}
+              CMD {topCommanderDamage(snapshot.damage, p.id)}
             </span>
             <span
               className={`shrink-0 text-right font-black tabular-nums ${large ? "w-20 text-5xl" : "w-10 text-lg"} ${

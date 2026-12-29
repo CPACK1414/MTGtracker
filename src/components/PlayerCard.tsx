@@ -1,82 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import type { Player } from "@/lib/types";
 import DamageGrid from "@/components/DamageGrid";
 import { useHoldRepeat } from "@/lib/useHoldRepeat";
 import { playDecrementSound, playIncrementSound } from "@/lib/sound";
 import { useCardSizeTier } from "@/lib/cardSize";
+import { LIFE_TICK_DURATION_MS, useAnimatedNumber, useLifeDelta } from "@/lib/lifeAnimation";
 
 export type OpponentDamage = {
   id: string;
   name: string;
   amount: number;
 };
-
-const LIFE_DELTA_DISPLAY_MS = 5000;
-
-function useLifeDelta(life: number) {
-  const [delta, setDelta] = useState(0);
-  const prevLifeRef = useRef(life);
-  const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    const diff = life - prevLifeRef.current;
-    prevLifeRef.current = life;
-    if (diff === 0) return;
-
-    setDelta((prev) => prev + diff);
-    if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
-    hideTimeoutRef.current = setTimeout(() => {
-      setDelta(0);
-      hideTimeoutRef.current = null;
-    }, LIFE_DELTA_DISPLAY_MS);
-  }, [life]);
-
-  useEffect(() => {
-    return () => {
-      if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
-    };
-  }, []);
-
-  return delta;
-}
-
-const LIFE_TICK_DURATION_MS = 260;
-
-// Animates the displayed life total through the intermediate values on a
-// change instead of snapping straight to the new number — an odometer-style
-// roll, eased so it settles quickly even on a big swing.
-function useAnimatedNumber(target: number, durationMs: number) {
-  const [display, setDisplay] = useState(target);
-  const displayRef = useRef(target);
-  const rafRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (displayRef.current === target) return;
-    const from = displayRef.current;
-    const start = performance.now();
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-
-    function tick(now: number) {
-      const elapsed = now - start;
-      const t = Math.min(1, elapsed / durationMs);
-      const eased = 1 - Math.pow(1 - t, 3);
-      const value = Math.round(from + (target - from) * eased);
-      displayRef.current = value;
-      setDisplay(value);
-      if (t < 1) {
-        rafRef.current = requestAnimationFrame(tick);
-      }
-    }
-    rafRef.current = requestAnimationFrame(tick);
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    };
-  }, [target, durationMs]);
-
-  return display;
-}
 
 // Pulse gets faster as life drops from 10 down to 1, fastest right before
 // elimination range; null (no pulse) once life is back to a safe range.

@@ -121,6 +121,20 @@ export const activeGames = pgTable("active_games", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// A TV scoreboard paired to one scoring device. Unlike active_games (one
+// row per game, deleted when it ends), a room outlives any single game so
+// the TV carries on through Play Again. `id` is the unguessable view link,
+// `code` is the short version typed into /tv, and `hostKey` is known only
+// to the scoring device, so people with the link can watch but not write.
+export const tvRooms = pgTable("tv_rooms", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  code: text("code").notNull().unique(),
+  hostKey: uuid("host_key").notNull().defaultRandom(),
+  state: jsonb("state").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const tournaments = pgTable("tournaments", {
   id: uuid("id").primaryKey().defaultRandom(),
   organizerPlayerId: uuid("organizer_player_id")

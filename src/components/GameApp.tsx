@@ -42,6 +42,9 @@ import EliminationModal from "@/components/EliminationModal";
 import StatsScreen from "@/components/StatsScreen";
 import GameTimer from "@/components/GameTimer";
 import GameHistoryScreen from "@/components/GameHistoryScreen";
+import ShowOnTvModal from "@/components/ShowOnTvModal";
+import { createTvRoom, forgetTvRoom, isTvRoomFresh, loadTvRoom, sendToTv } from "@/lib/tvHost";
+import type { TvRoom, TvState } from "@/lib/tv";
 import { useWakeLock } from "@/lib/useWakeLock";
 import { useConfirmUnload } from "@/lib/useConfirmUnload";
 import {
@@ -78,6 +81,19 @@ export type TournamentPodContext = {
 
 const CHANGE_BATCH_WINDOW_MS = 10000;
 const LIVE_SNAPSHOT_PUSH_MS = 20000;
+
+function tvPlayers(players: Player[], poison: CounterMap, radiation: CounterMap) {
+  return players.map((p) => ({
+    id: p.id,
+    name: p.name,
+    commander: p.commander ?? p.deckName ?? null,
+    artCropUrl: p.artCropUrl ?? null,
+    life: p.life,
+    eliminated: p.eliminated,
+    poison: poison[p.id] ?? 0,
+    radiation: radiation[p.id] ?? 0,
+  }));
+}
 
 export default function GameApp({
   initialPlayers,
@@ -122,6 +138,11 @@ export default function GameApp({
   const [showEraseActiveGameConfirm, setShowEraseActiveGameConfirm] = useState(false);
   const [showAbandonConfirm, setShowAbandonConfirm] = useState(false);
   const [victoryFlourish, setVictoryFlourish] = useState<string | null>(null);
+  // Frozen at the moment the game is won, for the TV's win screen.
+  const [finished, setFinished] = useState<{ winnerId: string; elapsedSeconds: number } | null>(null);
+  const [tvRoom, setTvRoom] = useState<TvRoom | null>(() => loadTvRoom());
+  const [showTvModal, setShowTvModal] = useState(false);
+  const [tvError, setTvError] = useState(false);
   const [tournamentPod, setTournamentPod] = useState<TournamentPodContext | null>(
     initialTournamentPod ?? null
   );
@@ -316,6 +337,81 @@ export default function GameApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tournamentPod, players, damage, gameStartedAt, currentTurnPlayerId, activeGameSessionId]);
 
+  function tvState(): TvState {
+    if (players && activeGameSessionId) {
+      return {
+        phase: finished ? "finished" : "playing",
+        gameId: activeGameSessionId,
+        players: tvPlayers(players, poison, radiation),
+        damage,
+        currentTurnPlayerId,
+        roundNumber,
+        elapsedSeconds: finished?.elapsedSeconds ?? elapsedSecondsNow(),
+        turnStartedAtElapsed,
+        winnerId: finished?.winnerId ?? null,
+      };
+    }
+    // Stepped away mid-game — keep the score up rather than blanking the TV.
+    if (activeSnapshot) {
+      return {
+        phase: "paused",
+        gameId: activeSnapshot.activeGameSessionId,
+        players: tvPlayers(activeSnapshot.players, activeSnapshot.poison, activeSnapshot.radiation),
+        damage: activeSnapshot.damage,
+        currentTurnPlayerId: activeSnapshot.currentTurnPlayerId,
+        roundNumber: activeSnapshot.roundNumber,
+        elapsedSeconds: activeSnapshot.elapsedSecondsAtSave,
+        turnStartedAtElapsed: activeSnapshot.turnStartedAtElapsed,
+        winnerId: null,
+      };
+    }
+    return { phase: "waiting" };
+  }
+
+  // Feeds the paired TV scoreboard: on every change, plus a heartbeat
+  // during play so the TV can tell a quiet turn from a dead phone.
+  useEffect(() => {
+    if (!tvRoom) return;
+    const push = () => sendToTv(tvRoom, tvState());
+    push();
+    if (!players || finished) return;
+    const interval = setInterval(push, LIVE_SNAPSHOT_PUSH_MS);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    tvRoom,
+    players,
+    damage,
+    poison,
+    radiation,
+    currentTurnPlayerId,
+    turnStartedAtElapsed,
+    roundNumber,
+    gameStartedAt,
+    activeGameSessionId,
+    finished,
+    activeSnapshot,
+  ]);
+
+  function openTvModal() {
+    setShowTvModal(true);
+    if (!tvRoom) startTv();
+  }
+
+  function startTv() {
+    setTvError(false);
+    createTvRoom()
+      .then(setTvRoom)
+      .catch(() => setTvError(true));
+  }
+
+  function stopTv() {
+    if (tvRoom) sendToTv(tvRoom, { phase: "ended" });
+    forgetTvRoom();
+    setTvRoom(null);
+    setShowTvModal(false);
+  }
+
   function nextTurnPlayerId(afterId: string): string | null {
     if (!players) return null;
     const idx = players.findIndex((p) => p.id === afterId);
@@ -397,6 +493,12 @@ export default function GameApp({
   function startGame(selections: PodSelection[], customRotations?: Rotation[]) {
     activeGameRef.current = true;
     setActiveGameSessionId(crypto.randomUUID());
+    setFinished(null);
+    // A TV paired at some earlier game night shouldn't pick up this game.
+    if (tvRoom && !isTvRoomFresh(tvRoom)) {
+      forgetTvRoom();
+      setTvRoom(null);
+    }
     const newPlayers = makePlayers(selections);
     setPlayers(newPlayers);
     setDamage(makeEmptyDamage(newPlayers));
@@ -581,6 +683,8 @@ export default function GameApp({
     setShowRandomizer(false);
     setEliminationOrder([]);
     setShowEndGame(false);
+    setFinished(null);
+    setShowTvModal(false);
     setSaveError(null);
     setRotations({});
     setCounterModalPlayerId(null);
@@ -806,6 +910,7 @@ export default function GameApp({
         .then(setLibraryPlayers)
         .catch(() => {});
       setShowEndGame(false);
+      setFinished({ winnerId: winner.id, elapsedSeconds: durationSeconds });
       setVictoryFlourish(winner.name);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : "Couldn't save the game. Try again.");
@@ -970,6 +1075,15 @@ export default function GameApp({
           🏁 End
         </button>
         <button
+          onClick={openTvModal}
+          aria-label={tvRoom ? "Show on TV (on)" : "Show on TV"}
+          className={`tap-target-expand shrink-0 rounded-full px-1.5 py-1 text-base leading-none active:scale-95 md:px-3 md:py-2 md:text-xl ${
+            tvRoom ? "bg-emerald-500/25" : "bg-neutral-800"
+          }`}
+        >
+          📺
+        </button>
+        <button
           onClick={undoPass}
           disabled={!lastPass}
           className="shrink-0 rounded-full bg-neutral-800 px-2.5 py-1.5 text-xs font-bold text-neutral-400 active:scale-95 disabled:opacity-30 md:px-4 md:py-2 md:text-sm"
@@ -1107,6 +1221,16 @@ export default function GameApp({
             setShowRerollConfirm(false);
             restartGame();
           }}
+        />
+      )}
+
+      {showTvModal && (
+        <ShowOnTvModal
+          room={tvRoom}
+          error={tvError}
+          onRetry={startTv}
+          onStop={stopTv}
+          onClose={() => setShowTvModal(false)}
         />
       )}
 
