@@ -21,6 +21,8 @@ export type TvGame = {
   players: TvPlayer[];
   damage: Record<string, Record<string, number>>;
   currentTurnPlayerId: string | null;
+  // Won the roll to go first, but hasn't started the game yet.
+  starterId?: string | null;
   roundNumber: number;
   elapsedSeconds: number;
   turnStartedAtElapsed: number | null;

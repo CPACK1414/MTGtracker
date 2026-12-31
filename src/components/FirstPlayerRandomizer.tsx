@@ -8,11 +8,15 @@ export default function FirstPlayerRandomizer({
   onClose,
   onPicked,
   closeLabel = "Done",
+  startsOnPhone = false,
 }: {
   players: Player[];
   onClose: () => void;
   onPicked: (id: string) => void;
   closeLabel?: string;
+  // Whoever goes first has the start button on their own phone. The one
+  // here stays as a backup, in case that phone is out of reach.
+  startsOnPhone?: boolean;
 }) {
   const [highlightIndex, setHighlightIndex] = useState(0);
   const [settled, setSettled] = useState(false);
@@ -70,12 +74,21 @@ export default function FirstPlayerRandomizer({
           </span>
         ))}
       </div>
+      {settled && startsOnPhone && (
+        <p role="status" className="mt-4 text-lg font-semibold text-neutral-200">
+          📱 Tap Start Game on your phone
+        </p>
+      )}
       {settled && (
         <button
           onClick={onClose}
-          className="mt-4 rounded-2xl bg-emerald-500 px-8 py-4 text-lg font-bold text-white active:scale-95"
+          className={
+            startsOnPhone
+              ? "rounded-2xl bg-neutral-800 px-6 py-3 text-base font-semibold text-neutral-300 active:scale-95"
+              : "mt-4 rounded-2xl bg-emerald-500 px-8 py-4 text-lg font-bold text-white active:scale-95"
+          }
         >
-          {closeLabel}
+          {startsOnPhone ? "Start here instead" : closeLabel}
         </button>
       )}
     </div>

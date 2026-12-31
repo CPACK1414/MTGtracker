@@ -408,6 +408,9 @@ export default function GameApp({
     return id && players?.some((p) => p.id === id && !p.eliminated) ? id : null;
   }
 
+  // Won the roll to go first, and hasn't tapped Start Game yet.
+  const starterId = showRandomizer && currentTurnPlayerId === null ? firstPlayerId : null;
+
   function applyPhoneAction({ id, playerId, gameId, action }: TableActionMessage) {
     if (!players || gameId !== activeGameSessionId) return;
     const seen = acks.indexOf(id);
@@ -439,6 +442,9 @@ export default function GameApp({
         return changePoison(playerId, action.delta);
       case "radiation":
         return changeRadiation(playerId, action.delta);
+      case "start":
+        if (starterId === playerId) handleRandomizerClose();
+        return;
       case "pass":
         if (
           currentTurnPlayerId === playerId &&
@@ -506,6 +512,7 @@ export default function GameApp({
         players: tvPlayers(players, poison, radiation),
         damage,
         currentTurnPlayerId,
+        starterId,
         roundNumber,
         elapsedSeconds: finished?.elapsedSeconds ?? elapsedSecondsNow(),
         turnStartedAtElapsed,
@@ -554,6 +561,7 @@ export default function GameApp({
     poison,
     radiation,
     currentTurnPlayerId,
+    starterId,
     turnStartedAtElapsed,
     roundNumber,
     gameStartedAt,
@@ -1492,6 +1500,7 @@ export default function GameApp({
           players={players}
           onPicked={setFirstPlayerId}
           onClose={handleRandomizerClose}
+          startsOnPhone={phonesOn && starterId !== null && Boolean(phoneSeats[starterId])}
           closeLabel={currentTurnPlayerId === null ? "Start Game" : "Done"}
         />
       )}

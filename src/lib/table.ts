@@ -8,6 +8,8 @@ export type TableAction =
   | { type: "commanderDamage"; fromId: string; delta: number }
   | { type: "poison"; delta: number }
   | { type: "radiation"; delta: number }
+  // From whoever won the roll to go first.
+  | { type: "start" }
   // `turn` pins a pass to the turn it was meant for, so one that arrives
   // late can't end a later turn.
   | { type: "pass"; turn: string }
@@ -82,6 +84,7 @@ export function parseTableAction(value: unknown): TableAction | null {
       return typeof a.to === "string" ? { type: a.type, to: a.to.slice(0, 64) } : null;
     case "vote":
       return { type: a.type, hated: voteFor(a.hated), best: voteFor(a.best) };
+    case "start":
     case "undoPass":
     case "revive":
       return { type: a.type };
@@ -147,6 +150,10 @@ export function predictAction(game: TvGame, playerId: string, action: TableActio
       return withMe({ poison: Math.max(0, me.poison + action.delta) });
     case "radiation":
       return withMe({ radiation: Math.max(0, me.radiation + action.delta) });
+    case "start":
+      return game.starterId === playerId
+        ? { ...game, starterId: null, currentTurnPlayerId: playerId, turnStartedAtElapsed: null }
+        : game;
     case "pass":
       return game.currentTurnPlayerId === playerId ? endTurn(game, playerId, true) : game;
     case "undoPass":

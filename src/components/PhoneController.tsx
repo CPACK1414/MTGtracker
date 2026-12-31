@@ -260,14 +260,18 @@ function Pad({
   const locked = finished || offline !== null;
   const disabled = locked || me.eliminated;
   const myTurn = !finished && game.currentTurnPlayerId === me.id;
-  const hadTurnRef = useRef(myTurn);
+  const goingFirst = !finished && game.starterId === me.id;
+  const starter = game.players.find((p) => p.id === game.starterId);
+  // Winning the roll gets the beep, so starting the game doesn't need one.
+  const myMove = myTurn || goingFirst;
+  const hadTurnRef = useRef(myMove);
   const undoingRef = useRef(false);
   useEffect(() => {
     // Taking your own pass back isn't news to you.
-    if (myTurn && !hadTurnRef.current && !undoingRef.current) playTurnSound();
-    if (myTurn) undoingRef.current = false;
-    hadTurnRef.current = myTurn;
-  }, [myTurn]);
+    if (myMove && !hadTurnRef.current && !undoingRef.current) playTurnSound();
+    if (myMove) undoingRef.current = false;
+    hadTurnRef.current = myMove;
+  }, [myMove]);
   const current = game.players.find((p) => p.id === game.currentTurnPlayerId);
   const winner = finished ? game.players.find((p) => p.id === game.winnerId) : undefined;
   const lethal =
@@ -443,6 +447,8 @@ function Pad({
             ? "Pass Turn"
             : current
             ? `${current.name}'s turn`
+            : starter
+            ? `${starter.name} goes first`
             : "Rolling for first player"}
         </button>
         {/* Stays put on your own turn, so reaching for it can't hit Pass. */}
@@ -466,6 +472,25 @@ function Pad({
           className="pointer-events-none fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-40 animate-bounce rounded-3xl bg-amber-400 px-4 py-4 text-center text-xl font-black text-black"
         >
           📯 {game.players.find((p) => p.id === honk.from)?.name ?? "Someone"} says it&apos;s your turn!
+        </div>
+      )}
+
+      {goingFirst && (
+        <div
+          role="alert"
+          className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-8 bg-black/90 p-6 text-center"
+        >
+          <div>
+            <p className="text-5xl font-black text-emerald-400">You go first!</p>
+            <p className="mt-3 text-base text-neutral-300">Tap when everyone&apos;s ready to play.</p>
+          </div>
+          <button
+            disabled={locked}
+            onClick={() => send({ type: "start" })}
+            className="w-full max-w-sm rounded-3xl bg-emerald-500 py-7 text-2xl font-black text-white active:scale-[0.98] disabled:opacity-60"
+          >
+            {offline ?? "Start Game"}
+          </button>
         </div>
       )}
 
