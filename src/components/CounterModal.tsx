@@ -6,24 +6,33 @@ import type { Rotation } from "@/lib/layout";
 import { useHoldRepeat } from "@/lib/useHoldRepeat";
 import { playDecrementSound, playIncrementSound } from "@/lib/sound";
 
-function StepperRow({
+export function StepperRow({
   label,
   value,
   onChange,
   icon,
   emoji,
+  disabled,
+  tone = "text-white",
+  compact,
 }: {
   label: string;
   value: number;
   onChange: (delta: number) => void;
   icon?: string;
   emoji?: string;
+  disabled?: boolean;
+  tone?: string;
+  compact?: boolean;
 }) {
   const minusHold = useHoldRepeat();
   const plusHold = useHoldRepeat();
+  const buttonSize = compact ? "h-11 w-11" : "h-9 w-9 tablet:h-16 tablet:w-16 tablet:text-3xl";
 
   return (
-    <div className="flex items-center justify-between rounded-2xl bg-neutral-800/60 px-4 py-3">
+    <div
+      className={`flex items-center justify-between rounded-2xl bg-neutral-800/60 px-4 ${compact ? "py-1.5" : "py-3"}`}
+    >
       <div className="flex min-w-0 items-center gap-2">
         {icon && (
           <Image
@@ -36,10 +45,12 @@ function StepperRow({
           />
         )}
         {emoji && <span className="shrink-0 text-lg leading-none">{emoji}</span>}
-        <span className="truncate font-semibold text-neutral-200">{label}</span>
+        <span className="truncate font-semibold text-neutral-200 tablet:text-xl">{label}</span>
       </div>
       <div className="flex shrink-0 items-center gap-3">
         <button
+          disabled={disabled}
+          aria-label={`${label}: less`}
           onPointerDown={() => {
             playDecrementSound();
             minusHold.start(() => onChange(-10));
@@ -47,12 +58,14 @@ function StepperRow({
           onPointerUp={() => minusHold.release(() => onChange(-1))}
           onPointerLeave={minusHold.cancel}
           onPointerCancel={minusHold.cancel}
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-neutral-700 text-lg font-bold text-red-400 active:scale-95"
+          className={`flex items-center justify-center rounded-full bg-neutral-700 text-lg font-bold text-red-400 active:scale-95 disabled:opacity-30 ${buttonSize}`}
         >
           −
         </button>
-        <span className="w-6 text-center text-xl font-black tabular-nums text-white">{value}</span>
+        <span className={`w-6 text-center text-xl font-black tablet:w-12 tablet:text-3xl tabular-nums ${tone}`}>{value}</span>
         <button
+          disabled={disabled}
+          aria-label={`${label}: more`}
           onPointerDown={() => {
             playIncrementSound();
             plusHold.start(() => onChange(10));
@@ -60,7 +73,7 @@ function StepperRow({
           onPointerUp={() => plusHold.release(() => onChange(1))}
           onPointerLeave={plusHold.cancel}
           onPointerCancel={plusHold.cancel}
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-neutral-700 text-lg font-bold text-emerald-400 active:scale-95"
+          className={`flex items-center justify-center rounded-full bg-neutral-700 text-lg font-bold text-emerald-400 active:scale-95 disabled:opacity-30 ${buttonSize}`}
         >
           +
         </button>
@@ -97,14 +110,14 @@ export default function CounterModal({
     >
       <div
         style={{ transform: `rotate(${rotation}deg)` }}
-        className="flex max-h-[85vmin] w-[85vmin] max-w-sm flex-col gap-4 overflow-y-auto rounded-3xl bg-neutral-900 p-5"
+        className="flex max-h-[85vmin] w-[85vmin] max-w-sm flex-col gap-4 tablet:max-w-xl overflow-y-auto rounded-3xl bg-neutral-900 p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold text-white">{playerName}&apos;s Counters</h2>
           <button
             onClick={onClose}
-            className="rounded-full bg-emerald-500 px-4 py-2 text-sm font-bold text-white active:scale-95"
+            className="rounded-full bg-emerald-500 px-4 py-2 text-sm font-bold text-white active:scale-95 tablet:px-8 tablet:py-4 tablet:text-lg"
           >
             Done
           </button>

@@ -25,7 +25,7 @@ export default function DamageGrid({
   onOpen: () => void;
 }) {
   const tier = useCardSizeTier();
-  const badgeTextClass = `${BADGE_TEXT_SIZE[tier]} font-semibold tabular-nums text-neutral-300`;
+  const badgeTextClass = `${BADGE_TEXT_SIZE[tier]} tablet:text-base font-semibold tabular-nums text-neutral-300`;
 
   const items: { key: string; node: React.ReactNode }[] = [
     ...opponents.map((o) => ({
@@ -62,7 +62,7 @@ export default function DamageGrid({
             key: "radiation",
             node: (
               <span className={`flex items-center gap-1 ${badgeTextClass}`}>
-                <span className={`leading-none ${RADIATION_ICON_SIZE[tier]}`}>☢</span>
+                <span className={`leading-none tablet:text-base ${RADIATION_ICON_SIZE[tier]}`}>☢</span>
                 <span className="font-bold text-white">{radiation}</span>
               </span>
             ),
@@ -76,7 +76,7 @@ export default function DamageGrid({
   return (
     <button
       onClick={onOpen}
-      className={`mx-auto grid grid-cols-2 gap-y-0.5 rounded-xl bg-neutral-800/45 active:scale-95 ${CONTAINER_SIZE[tier]}`}
+      className={`mx-auto grid grid-cols-2 gap-y-0.5 rounded-xl bg-neutral-800/45 active:scale-95 tablet:px-4 tablet:py-2.5 ${CONTAINER_SIZE[tier]}`}
     >
       {items.map((item, i) => (
         <span

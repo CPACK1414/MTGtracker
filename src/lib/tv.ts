@@ -21,19 +21,36 @@ export type TvGame = {
   elapsedSeconds: number;
   turnStartedAtElapsed: number | null;
   winnerId: string | null;
+  // Table Mode: phones may claim seats and control their own player.
+  controllers?: boolean;
+  // Players whose phone is connected right now.
+  connected?: string[];
+  // Phone actions the board has dealt with, newest last.
+  acks?: string[];
+  // Who can still take back the last turn pass, if anyone.
+  undoPassPlayerId?: string | null;
 };
 
 // What the scoring device tells the TV. "waiting" is any time between
 // games; "ended" is the host switching the scoreboard off.
 export type TvState = TvGame | { phase: "waiting" } | { phase: "ended" };
 
-export type TvRoom = { id: string; code: string; hostKey: string; createdAt: number };
+export type TvRoom = {
+  id: string;
+  code: string;
+  hostKey: string;
+  createdAt: number;
+  // False while the room only exists for phone controllers.
+  forTv?: boolean;
+};
 
 // `ageMs` is how long ago the server got this state, measured on the
 // server so the TV's clock being wrong can't skew the timers.
-export type TvPoll =
-  | { version: number; ageMs: number; state: TvState }
-  | { version: number; ageMs: number; unchanged: true };
+// `seatLost` is only sent to a phone whose seat now belongs to another.
+export type TvPoll = { version: number; ageMs: number; seatLost?: true } & (
+  | { state: TvState }
+  | { unchanged: true }
+);
 
 // A room nobody has pushed to for this long is gone, and a scoring device
 // won't reuse one older than this for a new game — so a link shared at one

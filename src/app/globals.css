@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* iPad-sized or bigger. Checking both directions leaves out phones held
+   sideways, which are wide but short. */
+@custom-variant tablet (@media (min-width: 600px) and (min-height: 600px));
+
 html,
 body {
   height: 100%;

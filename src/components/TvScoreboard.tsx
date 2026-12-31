@@ -5,99 +5,19 @@ import Confetti from "@/components/Confetti";
 import { formatDuration } from "@/lib/format";
 import { getLayoutTemplate, gridTemplateAreas } from "@/lib/layout";
 import { LIFE_TICK_DURATION_MS, useAnimatedNumber, useLifeDelta } from "@/lib/lifeAnimation";
-import type { TvGame, TvPlayer, TvPoll, TvState } from "@/lib/tv";
+import type { TvGame, TvPlayer } from "@/lib/tv";
 import { COMMANDER_DAMAGE_LETHAL, POISON_LETHAL } from "@/lib/types";
+import {
+  FAILURES_BEFORE_WARNING,
+  STALE_AFTER_MS,
+  useNow,
+  useRoomFeed,
+  type RoomFeed,
+} from "@/lib/useRoomFeed";
 import { useWakeLock } from "@/lib/useWakeLock";
 
-const FAST_POLL_MS = 1200;
-const IDLE_POLL_MS = 4000;
-const DORMANT_POLL_MS = 30_000;
-const DORMANT_AFTER_MS = 20 * 60 * 1000;
-// The scoring device checks in every 20s even when nothing changes.
-const STALE_AFTER_MS = 50_000;
-const FAILURES_BEFORE_WARNING = 3;
-
-type Feed = {
-  version: number;
-  state: TvState | null;
-  // This device's clock at the moment the server received the state.
-  receivedAt: number;
-  missing: boolean;
-  failures: number;
-};
-
-const EMPTY_FEED: Feed = { version: 0, state: null, receivedAt: 0, missing: false, failures: 0 };
-
-function useTvFeed(roomId: string): Feed {
-  const [feed, setFeed] = useState<Feed>(EMPTY_FEED);
-
-  useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    let current = EMPTY_FEED;
-    let lastActivity = Date.now();
-
-    async function poll() {
-      try {
-        const res = await fetch(`/api/tv/${roomId}?v=${current.version}`, { cache: "no-store" });
-        if (res.status === 404) {
-          current = { ...EMPTY_FEED, missing: true };
-        } else if (!res.ok) {
-          throw new Error("poll failed");
-        } else {
-          const data: TvPoll = await res.json();
-          if (!("unchanged" in data)) {
-            lastActivity = Date.now();
-            current = {
-              version: data.version,
-              state: data.state,
-              receivedAt: Date.now() - data.ageMs,
-              missing: false,
-              failures: 0,
-            };
-          } else if (current.failures > 0) {
-            current = { ...current, failures: 0 };
-          }
-        }
-      } catch {
-        current = { ...current, failures: current.failures + 1 };
-      }
-      if (cancelled) return;
-      setFeed(current);
-
-      // Slow right down once nothing has happened for a while, so a TV
-      // left on overnight isn't asking every second.
-      const dormant = Date.now() - lastActivity > DORMANT_AFTER_MS;
-      const live = current.state?.phase === "playing";
-      timer = setTimeout(poll, dormant ? DORMANT_POLL_MS : live ? FAST_POLL_MS : IDLE_POLL_MS);
-    }
-
-    poll();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [roomId]);
-
-  return feed;
-}
-
-function useNow(): number {
-  const [now, setNow] = useState(0);
-  useEffect(() => {
-    const tick = () => setNow(Date.now());
-    const first = setTimeout(tick, 0);
-    const interval = setInterval(tick, 500);
-    return () => {
-      clearTimeout(first);
-      clearInterval(interval);
-    };
-  }, []);
-  return now;
-}
-
 export default function TvScoreboard({ roomId }: { roomId: string }) {
-  const feed = useTvFeed(roomId);
+  const { feed } = useRoomFeed(roomId);
   const now = useNow();
   const awake = useWakeLock(true);
   const [tapped, setTapped] = useState(false);
@@ -159,7 +79,7 @@ function Message({ title, detail }: { title: string; detail?: string }) {
   );
 }
 
-function Board({ game, feed, now }: { game: TvGame; feed: Feed; now: number }) {
+function Board({ game, feed, now }: { game: TvGame; feed: RoomFeed; now: number }) {
   const sinceUpdate = now ? Math.max(0, now - feed.receivedAt) : 0;
   const running = game.phase === "playing";
   const elapsed = game.elapsedSeconds + (running ? sinceUpdate / 1000 : 0);

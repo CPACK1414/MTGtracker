@@ -3,7 +3,8 @@ import { auth } from "@/auth";
 
 // Gates the main app only. Tournament pod join links (/t/[token]), the
 // tournament round's Live Results (/tournament/[id]/live), the TV/kiosk
-// board (/live), and a game's TV scoreboard (/tv) stay open on purpose —
+// board (/live), a game's TV scoreboard (/tv), and joining a game with
+// your phone as the controller (/join) stay open on purpose —
 // they're read-only or gated by possessing an unguessable link or a short
 // code, and requiring a Google sign-in there
 // would break the whole point of those (a friend joining from their own
@@ -33,6 +34,6 @@ export const config = {
     // for e.g. /mtg-logo.png gets redirected to /signin instead of
     // served, which silently breaks the image rather than erroring
     // loudly (a well-known proxy/middleware gotcha).
-    "/((?!api|_next/static|_next/image|favicon\\.ico|signin(?:/|$)|t(?:/|$)|tournament(?:/|$)|live(?:/|$)|tv(?:/|$)|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|webmanifest|css|js|txt|xml|json|woff2?|ttf|map)$).*)",
+    "/((?!api|_next/static|_next/image|favicon\\.ico|signin(?:/|$)|t(?:/|$)|tournament(?:/|$)|live(?:/|$)|tv(?:/|$)|join(?:/|$)|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|webmanifest|css|js|txt|xml|json|woff2?|ttf|map)$).*)",
   ],
 };

@@ -24,7 +24,7 @@ export default function QrCode({ value, className }: { value: string; className?
     <svg
       viewBox={`0 0 ${size} ${size}`}
       role="img"
-      aria-label="QR code for the TV scoreboard"
+      aria-label="QR code"
       shapeRendering="crispEdges"
       className={className}
     >

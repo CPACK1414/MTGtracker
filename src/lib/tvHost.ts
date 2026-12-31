@@ -19,7 +19,7 @@ export function loadTvRoom(): TvRoom | null {
   }
 }
 
-function storeTvRoom(room: TvRoom | null) {
+export function storeTvRoom(room: TvRoom | null) {
   try {
     if (room) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(room));
     else window.localStorage.removeItem(STORAGE_KEY);
@@ -28,10 +28,10 @@ function storeTvRoom(room: TvRoom | null) {
   }
 }
 
-export async function createTvRoom(): Promise<TvRoom> {
+export async function createTvRoom(forTv: boolean): Promise<TvRoom> {
   const res = await fetch("/api/tv", { method: "POST" });
   if (!res.ok) throw new Error("Couldn't start the TV scoreboard.");
-  const room: TvRoom = { ...(await res.json()), createdAt: Date.now() };
+  const room: TvRoom = { ...(await res.json()), createdAt: Date.now(), forTv };
   storeTvRoom(room);
   return room;
 }

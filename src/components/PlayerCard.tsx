@@ -161,7 +161,7 @@ export default function PlayerCard({
             <button
               onClick={onOpenCounters}
               aria-label="Open counters"
-              className={`absolute left-full ml-2 rounded-full bg-neutral-800/80 text-neutral-400 active:scale-95 ${OPEN_COUNTERS_SIZE[tier]}`}
+              className={`absolute left-full ml-2 rounded-full bg-neutral-800/80 text-neutral-400 active:scale-95 tablet:h-14 tablet:w-14 tablet:p-0 tablet:text-2xl ${OPEN_COUNTERS_SIZE[tier]}`}
             >
               ⊕
             </button>
@@ -183,25 +183,25 @@ export default function PlayerCard({
             </span>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1 tablet:gap-2">
           <button
             onClick={onRotate}
             aria-label="Rotate this player's card"
-            className={`rounded-full bg-neutral-800 text-neutral-400 active:scale-95 ${ICON_BUTTON_SIZE[tier]}`}
+            className={`rounded-full bg-neutral-800 text-neutral-400 active:scale-95 tablet:h-14 tablet:w-14 tablet:p-0 tablet:text-2xl ${ICON_BUTTON_SIZE[tier]}`}
           >
             ⟳
           </button>
           {player.eliminated ? (
             <button
               onClick={onRevive}
-              className={`rounded-full bg-neutral-700 font-bold text-neutral-300 active:scale-95 ${REVIVE_DEAD_SIZE[tier]}`}
+              className={`rounded-full bg-neutral-700 font-bold text-neutral-300 active:scale-95 tablet:h-14 tablet:px-5 tablet:text-lg ${REVIVE_DEAD_SIZE[tier]}`}
             >
               Revive
             </button>
           ) : (
             <button
               onClick={onOpenElimination}
-              className={`rounded-full font-bold ${REVIVE_DEAD_SIZE[tier]} ${
+              className={`rounded-full font-bold tablet:h-14 tablet:px-5 tablet:text-lg ${REVIVE_DEAD_SIZE[tier]} ${
                 isLethal ? "bg-red-600 text-white animate-pulse" : "bg-neutral-800 text-neutral-500"
               }`}
             >
@@ -216,6 +216,7 @@ export default function PlayerCard({
       <div className="grid grid-cols-2 gap-2">
         <button
           disabled={player.eliminated}
+          aria-label={`${player.name}: lose life`}
           onPointerDown={() => {
             playDecrementSound();
             minusHold.start(() => onChangeLife(-10));
@@ -229,6 +230,7 @@ export default function PlayerCard({
         </button>
         <button
           disabled={player.eliminated}
+          aria-label={`${player.name}: gain life`}
           onPointerDown={() => {
             playIncrementSound();
             plusHold.start(() => onChangeLife(10));

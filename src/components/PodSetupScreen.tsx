@@ -14,12 +14,16 @@ export default function PodSetupScreen({
   onBack,
   onManagePlayers,
   onStart,
+  phonesOn,
+  onChangePhonesOn,
 }: {
   players: PlayerProfile[];
   onChangePlayers: (updater: (prev: PlayerProfile[]) => PlayerProfile[]) => void;
   onBack: () => void;
   onManagePlayers: () => void;
   onStart: (selections: PodSelection[], rotations: Rotation[]) => void;
+  phonesOn: boolean;
+  onChangePhonesOn: (on: boolean) => void;
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showTableSetup, setShowTableSetup] = useState(false);
@@ -67,6 +71,8 @@ export default function PodSetupScreen({
         onBack={() => setShowTableSetup(false)}
         onStart={onStart}
         onAddDeck={addDeck}
+        phonesOn={phonesOn}
+        onChangePhonesOn={onChangePhonesOn}
       />
     );
   }

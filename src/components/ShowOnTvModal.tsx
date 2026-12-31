@@ -14,7 +14,8 @@ export default function ShowOnTvModal({
   room: TvRoom | null;
   error: boolean;
   onRetry: () => void;
-  onStop: () => void;
+  // Null while phones are using the same connection.
+  onStop: (() => void) | null;
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -97,7 +98,7 @@ export default function ShowOnTvModal({
         >
           Back to the game
         </button>
-        {room && (
+        {room && onStop && (
           <button onClick={onStop} className="text-sm font-semibold text-red-400/80 active:scale-95">
             Stop showing on TV
           </button>

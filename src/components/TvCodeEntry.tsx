@@ -8,7 +8,7 @@ const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0"];
 
 // Big on-screen keys because a TV remote usually has arrows and OK but no
 // easy way to type. A real keyboard works too.
-export default function TvCodeEntry() {
+export default function TvCodeEntry({ path = "/tv", hint }: { path?: "/tv" | "/join"; hint: string }) {
   const router = useRouter();
   const [code, setCode] = useState("");
   const [status, setStatus] = useState<"idle" | "checking" | "notFound" | "failed">("idle");
@@ -24,7 +24,7 @@ export default function TvCodeEntry() {
       const res = await fetch(`/api/tv/lookup?code=${digits}`);
       if (res.ok) {
         const { id } = await res.json();
-        router.replace(`/tv/${id}`);
+        router.replace(`${path}/${id}`);
         return;
       }
       setStatus(res.status === 404 ? "notFound" : "failed");
@@ -51,7 +51,7 @@ export default function TvCodeEntry() {
         {status === "checking" && "Connecting…"}
         {status === "notFound" && "That code didn't match a game. Check it and try again."}
         {status === "failed" && "Couldn't connect. Check the internet and try again."}
-        {status === "idle" && "On the scoring phone, tap 📺 to see it"}
+        {status === "idle" && hint}
       </p>
       <div className="grid w-[60vmin] grid-cols-3 gap-[1.5vmin]">
         {KEYS.map((key) => (

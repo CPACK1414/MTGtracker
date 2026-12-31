@@ -22,6 +22,8 @@ export default function TableSetupScreen({
   onBack,
   onStart,
   onAddDeck,
+  phonesOn,
+  onChangePhonesOn,
 }: {
   players: PlayerProfile[];
   initialSeats?: SeatPreset[];
@@ -37,6 +39,8 @@ export default function TableSetupScreen({
     artCropUrl: string | null,
     flavorText: string | null
   ) => Promise<Deck>;
+  phonesOn: boolean;
+  onChangePhonesOn: (on: boolean) => void;
 }) {
   const template = getLayoutTemplate(players.length);
 
@@ -168,6 +172,29 @@ export default function TableSetupScreen({
         <h1 className="text-base font-bold text-white">{title}</h1>
         <span className="w-12" />
       </header>
+
+      <div
+        role="radiogroup"
+        aria-label="How to keep score"
+        className="mx-auto mt-2 flex w-[calc(100%-1rem)] max-w-md shrink-0 rounded-full bg-neutral-900 p-1 text-sm font-bold"
+      >
+        {[
+          { on: false, label: "One device" },
+          { on: true, label: "📱 Everyone's phone" },
+        ].map((option) => (
+          <button
+            key={option.label}
+            role="radio"
+            aria-checked={phonesOn === option.on}
+            onClick={() => onChangePhonesOn(option.on)}
+            className={`flex-1 rounded-full py-2 ${
+              phonesOn === option.on ? "bg-emerald-500 text-white" : "text-neutral-400"
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
 
       <div
         className="min-h-0 flex-1 gap-2 p-2"

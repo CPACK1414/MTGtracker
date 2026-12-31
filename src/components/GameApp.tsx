@@ -22,6 +22,7 @@ import {
 } from "@/app/tournamentActions";
 import { endActiveGame, getLiveGames, pushActiveGameSnapshot, type LiveGameView } from "@/app/liveGameActions";
 import { getLayoutTemplate, getValidRotations, gridTemplateAreas, type Rotation } from "@/lib/layout";
+import { flushSync } from "react-dom";
 import WelcomeScreen from "@/components/WelcomeScreen";
 import PodSetupScreen from "@/components/PodSetupScreen";
 import TableSetupScreen, { type SeatPreset } from "@/components/TableSetupScreen";
@@ -43,8 +44,12 @@ import StatsScreen from "@/components/StatsScreen";
 import GameTimer from "@/components/GameTimer";
 import GameHistoryScreen from "@/components/GameHistoryScreen";
 import ShowOnTvModal from "@/components/ShowOnTvModal";
-import { createTvRoom, forgetTvRoom, isTvRoomFresh, loadTvRoom, sendToTv } from "@/lib/tvHost";
+import BoardCard from "@/components/BoardCard";
+import PhonesModal from "@/components/PhonesModal";
+import { createTvRoom, forgetTvRoom, isTvRoomFresh, loadTvRoom, sendToTv, storeTvRoom } from "@/lib/tvHost";
 import type { TvRoom, TvState } from "@/lib/tv";
+import { ACKS_KEPT, ACKS_SENT, turnKey, type TableActionMessage } from "@/lib/table";
+import { useTableHost } from "@/lib/useTableHost";
 import { useWakeLock } from "@/lib/useWakeLock";
 import { useConfirmUnload } from "@/lib/useConfirmUnload";
 import {
@@ -143,6 +148,14 @@ export default function GameApp({
   const [tvRoom, setTvRoom] = useState<TvRoom | null>(() => loadTvRoom());
   const [showTvModal, setShowTvModal] = useState(false);
   const [tvError, setTvError] = useState(false);
+  // The TV and the phones share one room; this is whether the TV is using it.
+  const tvOn = tvRoom !== null && tvRoom.forTv !== false;
+  // Table Mode: this device is the board and phones control their own seat.
+  const [phonesOn, setPhonesOn] = useState(false);
+  const [showPhonesModal, setShowPhonesModal] = useState(false);
+  // Phone requests already dealt with, newest last.
+  const [acks, setAcks] = useState<string[]>([]);
+  const tableCursorRef = useRef(0);
   const [tournamentPod, setTournamentPod] = useState<TournamentPodContext | null>(
     initialTournamentPod ?? null
   );
@@ -287,6 +300,9 @@ export default function GameApp({
         hasPassedOnce,
         roundNumber,
         events: eventsRef.current,
+        phonesOn,
+        tableCursor: tableCursorRef.current,
+        acks,
       });
     }
 
@@ -308,6 +324,8 @@ export default function GameApp({
     roundNumber,
     gameStartedAt,
     activeGameSessionId,
+    phonesOn,
+    acks,
   ]);
 
   // Mirrors the local autosave above, but coarser (~20s) and pushed to the
@@ -337,6 +355,64 @@ export default function GameApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tournamentPod, players, damage, gameStartedAt, currentTurnPlayerId, activeGameSessionId]);
 
+  const phoneSeats = useTableHost({
+    room: tvRoom,
+    active: phonesOn && Boolean(players) && Boolean(activeGameSessionId),
+    cursorRef: tableCursorRef,
+    // One full render per request, so each one sees the totals the last one
+    // left behind even when several arrive together.
+    apply: (message) => flushSync(() => applyPhoneAction(message)),
+  });
+
+  function remoteUndoPlayerId(): string | null {
+    const id = lastPass?.previousPlayerId;
+    return id && players?.some((p) => p.id === id && !p.eliminated) ? id : null;
+  }
+
+  function applyPhoneAction({ id, playerId, gameId, action }: TableActionMessage) {
+    if (!players || gameId !== activeGameSessionId) return;
+    const seen = acks.indexOf(id);
+    if (seen !== -1) {
+      // Sent again long after we handled it: that phone missed our answer.
+      if (seen < acks.length - ACKS_SENT) setAcks([...acks.filter((a) => a !== id), id]);
+      return;
+    }
+    setAcks([...acks, id].slice(-ACKS_KEPT));
+
+    const player = players.find((p) => p.id === playerId);
+    if (!player || finished) return;
+    if (player.eliminated) {
+      if (action.type === "revive") revivePlayer(playerId);
+      return;
+    }
+    switch (action.type) {
+      case "life":
+        return changeLife(playerId, action.delta);
+      case "commanderDamage":
+        if (action.fromId !== playerId && players.some((p) => p.id === action.fromId)) {
+          changeDamage(action.fromId, playerId, action.delta);
+        }
+        return;
+      case "poison":
+        return changePoison(playerId, action.delta);
+      case "radiation":
+        return changeRadiation(playerId, action.delta);
+      case "pass":
+        if (
+          currentTurnPlayerId === playerId &&
+          action.turn === turnKey({ roundNumber, currentTurnPlayerId, turnStartedAtElapsed })
+        ) {
+          passTurn();
+        }
+        return;
+      case "undoPass":
+        if (remoteUndoPlayerId() === playerId) undoPass();
+        return;
+      case "out":
+        return eliminatePlayer(playerId, action.reason);
+    }
+  }
+
   function tvState(): TvState {
     if (players && activeGameSessionId) {
       return {
@@ -349,6 +425,10 @@ export default function GameApp({
         elapsedSeconds: finished?.elapsedSeconds ?? elapsedSecondsNow(),
         turnStartedAtElapsed,
         winnerId: finished?.winnerId ?? null,
+        controllers: phonesOn,
+        connected: Object.keys(phoneSeats).filter((id) => phoneSeats[id]),
+        acks: acks.slice(-ACKS_SENT),
+        undoPassPlayerId: remoteUndoPlayerId(),
       };
     }
     // Stepped away mid-game — keep the score up rather than blanking the TV.
@@ -363,6 +443,7 @@ export default function GameApp({
         elapsedSeconds: activeSnapshot.elapsedSecondsAtSave,
         turnStartedAtElapsed: activeSnapshot.turnStartedAtElapsed,
         winnerId: null,
+        controllers: activeSnapshot.phonesOn ?? false,
       };
     }
     return { phase: "waiting" };
@@ -391,16 +472,25 @@ export default function GameApp({
     activeGameSessionId,
     finished,
     activeSnapshot,
+    phonesOn,
+    phoneSeats,
+    acks,
+    lastPass,
   ]);
 
   function openTvModal() {
     setShowTvModal(true);
-    if (!tvRoom) startTv();
+    if (!tvRoom) startTv(true);
+    else if (!tvOn) {
+      const shared = { ...tvRoom, forTv: true };
+      storeTvRoom(shared);
+      setTvRoom(shared);
+    }
   }
 
-  function startTv() {
+  function startTv(forTv: boolean) {
     setTvError(false);
-    createTvRoom()
+    createTvRoom(forTv)
       .then(setTvRoom)
       .catch(() => setTvError(true));
   }
@@ -410,6 +500,18 @@ export default function GameApp({
     forgetTvRoom();
     setTvRoom(null);
     setShowTvModal(false);
+  }
+
+  function openPhonesModal() {
+    setPhonesOn(true);
+    setShowPhonesModal(true);
+    if (!tvRoom) startTv(false);
+  }
+
+  function turnOffPhones() {
+    setPhonesOn(false);
+    setShowPhonesModal(false);
+    if (!tvOn) stopTv();
   }
 
   function nextTurnPlayerId(afterId: string): string | null {
@@ -492,13 +594,16 @@ export default function GameApp({
 
   function startGame(selections: PodSelection[], customRotations?: Rotation[]) {
     activeGameRef.current = true;
+    setShowPhonesModal(phonesOn);
     setActiveGameSessionId(crypto.randomUUID());
     setFinished(null);
     // A TV paired at some earlier game night shouldn't pick up this game.
-    if (tvRoom && !isTvRoomFresh(tvRoom)) {
+    const staleRoom = tvRoom !== null && !isTvRoomFresh(tvRoom);
+    if (staleRoom) {
       forgetTvRoom();
       setTvRoom(null);
     }
+    if (phonesOn && (staleRoom || !tvRoom)) startTv(false);
     const newPlayers = makePlayers(selections);
     setPlayers(newPlayers);
     setDamage(makeEmptyDamage(newPlayers));
@@ -685,6 +790,7 @@ export default function GameApp({
     setShowEndGame(false);
     setFinished(null);
     setShowTvModal(false);
+    setShowPhonesModal(false);
     setSaveError(null);
     setRotations({});
     setCounterModalPlayerId(null);
@@ -731,6 +837,9 @@ export default function GameApp({
       hasPassedOnce,
       roundNumber,
       events: eventsRef.current,
+      phonesOn,
+      tableCursor: tableCursorRef.current,
+      acks,
     });
     resetToSetup(true);
   }
@@ -742,6 +851,10 @@ export default function GameApp({
     // A snapshot saved before this field existed won't have it — fall
     // back to a fresh id rather than pushing to an undefined row.
     setActiveGameSessionId(snapshot.activeGameSessionId ?? crypto.randomUUID());
+    setPhonesOn(snapshot.phonesOn ?? false);
+    if (snapshot.phonesOn && !tvRoom) startTv(false);
+    setAcks(snapshot.acks ?? []);
+    tableCursorRef.current = snapshot.tableCursor ?? 0;
     setPlayers(snapshot.players);
     setDamage(snapshot.damage);
     setPoison(snapshot.poison);
@@ -790,6 +903,12 @@ export default function GameApp({
     logInstantEvent(id, "eliminated", reason);
     if (id === currentTurnPlayerId) {
       endCurrentTurnAndAdvance(id, false);
+    }
+    // With phones, nobody is necessarily holding the board when the game
+    // ends, so it brings up "Who won?" by itself.
+    if (phonesOn && players && players.filter((p) => !p.eliminated && p.id !== id).length === 1) {
+      setShowPhonesModal(false);
+      setShowEndGame(true);
     }
   }
 
@@ -932,6 +1051,8 @@ export default function GameApp({
           onBack={tournamentPod.mode === "organizer" ? () => setTournamentPod(null) : undefined}
           onStart={startTournamentPodGame}
           onAddDeck={addDeckForTournamentPod}
+          phonesOn={phonesOn}
+          onChangePhonesOn={setPhonesOn}
         />
       );
     }
@@ -992,6 +1113,8 @@ export default function GameApp({
               startGame(selections, seatRotations);
             }}
             onAddDeck={addDeckToLibrary}
+            phonesOn={phonesOn}
+            onChangePhonesOn={setPhonesOn}
           />
         );
       }
@@ -1004,6 +1127,8 @@ export default function GameApp({
           onBack={() => setHomeScreen("welcome")}
           onManagePlayers={() => setHomeScreen("library")}
           onStart={startGame}
+          phonesOn={phonesOn}
+          onChangePhonesOn={setPhonesOn}
         />
       );
     }
@@ -1070,23 +1195,32 @@ export default function GameApp({
       <header className="flex items-center justify-between gap-1 border-b border-neutral-800 px-2 py-1 md:gap-2 md:px-4 md:py-2">
         <button
           onClick={() => setShowEndGame(true)}
-          className="shrink-0 text-sm font-semibold text-neutral-400 md:text-base"
+          className="shrink-0 text-sm font-semibold text-neutral-400 md:text-base tablet:min-h-14 tablet:rounded-full tablet:bg-neutral-800 tablet:px-6 tablet:text-lg"
         >
           🏁 End
         </button>
         <button
           onClick={openTvModal}
-          aria-label={tvRoom ? "Show on TV (on)" : "Show on TV"}
-          className={`tap-target-expand shrink-0 rounded-full px-1.5 py-1 text-base leading-none active:scale-95 md:px-3 md:py-2 md:text-xl ${
-            tvRoom ? "bg-emerald-500/25" : "bg-neutral-800"
+          aria-label={tvOn ? "Show on TV (on)" : "Show on TV"}
+          className={`tap-target-expand shrink-0 rounded-full px-1.5 py-1 text-base leading-none active:scale-95 md:px-3 md:py-2 md:text-xl tablet:min-h-14 tablet:min-w-16 tablet:text-3xl ${
+            tvOn ? "bg-emerald-500/25" : "bg-neutral-800"
           }`}
         >
           📺
         </button>
         <button
+          onClick={openPhonesModal}
+          aria-label={phonesOn ? "Everyone's phones (on)" : "Everyone's phones"}
+          className={`tap-target-expand shrink-0 rounded-full px-1.5 py-1 text-base leading-none active:scale-95 md:px-3 md:py-2 md:text-xl tablet:min-h-14 tablet:min-w-16 tablet:text-3xl ${
+            phonesOn ? "bg-emerald-500/25" : "bg-neutral-800"
+          }`}
+        >
+          📱
+        </button>
+        <button
           onClick={undoPass}
           disabled={!lastPass}
-          className="shrink-0 rounded-full bg-neutral-800 px-2.5 py-1.5 text-xs font-bold text-neutral-400 active:scale-95 disabled:opacity-30 md:px-4 md:py-2 md:text-sm"
+          className="shrink-0 rounded-full bg-neutral-800 px-2.5 py-1.5 text-xs font-bold text-neutral-400 active:scale-95 disabled:opacity-30 md:px-4 md:py-2 md:text-sm tablet:min-h-14 tablet:px-6 tablet:text-lg"
         >
           Undo Pass
         </button>
@@ -1098,7 +1232,7 @@ export default function GameApp({
         <button
           onClick={passTurn}
           disabled={!currentTurnPlayerId}
-          className="tap-target-expand shrink-0 rounded-full bg-neutral-800 px-3 py-2 text-xs font-bold text-emerald-400 active:scale-95 disabled:opacity-30 md:px-5 md:py-2.5 md:text-sm"
+          className="tap-target-expand shrink-0 rounded-full bg-neutral-800 px-3 py-2 text-xs font-bold text-emerald-400 active:scale-95 disabled:opacity-30 md:px-5 md:py-2.5 md:text-sm tablet:min-h-14 tablet:px-10 tablet:text-xl"
         >
           ⏭️ Pass ⏭️
         </button>
@@ -1107,7 +1241,7 @@ export default function GameApp({
             <button
               onClick={() => setShowRerollConfirm(true)}
               aria-label="Restart game"
-              className="text-lg leading-none md:text-2xl"
+              className="text-lg leading-none md:text-2xl tablet:min-h-14 tablet:min-w-14 tablet:text-4xl"
             >
               🎲
             </button>
@@ -1133,6 +1267,26 @@ export default function GameApp({
           const opponents: OpponentDamage[] = players
             .filter((o) => o.id !== p.id)
             .map((o) => ({ id: o.id, name: o.name, amount: damage[o.id]?.[p.id] ?? 0 }));
+          const controls = (
+            <PlayerCard
+              player={p}
+              isFirst={p.id === firstPlayerId}
+              isLethal={
+                p.life <= 0 ||
+                (maxIncomingDamage[p.id] ?? 0) >= COMMANDER_DAMAGE_LETHAL ||
+                (poison[p.id] ?? 0) >= POISON_LETHAL
+              }
+              opponents={opponents}
+              poison={poison[p.id] ?? 0}
+              radiation={radiation[p.id] ?? 0}
+              isCurrentTurn={p.id === currentTurnPlayerId}
+              onChangeLife={(delta) => changeLife(p.id, delta)}
+              onOpenElimination={() => setEliminationModalPlayerId(p.id)}
+              onRevive={() => revivePlayer(p.id)}
+              onRotate={() => rotatePlayer(p.id)}
+              onOpenCounters={() => setCounterModalPlayerId(p.id)}
+            />
+          );
 
           return (
             <RotatableCard
@@ -1140,24 +1294,19 @@ export default function GameApp({
               rotation={rotations[p.id] ?? 0}
               style={{ gridArea: myPlacement?.area }}
             >
-              <PlayerCard
-                player={p}
-                isFirst={p.id === firstPlayerId}
-                isLethal={
-                  p.life <= 0 ||
-                  (maxIncomingDamage[p.id] ?? 0) >= COMMANDER_DAMAGE_LETHAL ||
-                  (poison[p.id] ?? 0) >= POISON_LETHAL
-                }
-                opponents={opponents}
-                poison={poison[p.id] ?? 0}
-                radiation={radiation[p.id] ?? 0}
-                isCurrentTurn={p.id === currentTurnPlayerId}
-                onChangeLife={(delta) => changeLife(p.id, delta)}
-                onOpenElimination={() => setEliminationModalPlayerId(p.id)}
-                onRevive={() => revivePlayer(p.id)}
-                onRotate={() => rotatePlayer(p.id)}
-                onOpenCounters={() => setCounterModalPlayerId(p.id)}
-              />
+              {phonesOn && p.id in phoneSeats ? (
+                <BoardCard
+                  player={p}
+                  connected={phoneSeats[p.id]}
+                  isCurrentTurn={p.id === currentTurnPlayerId}
+                  opponents={opponents}
+                  poison={poison[p.id] ?? 0}
+                  radiation={radiation[p.id] ?? 0}
+                  controls={controls}
+                />
+              ) : (
+                controls
+              )}
             </RotatableCard>
           );
         })}
@@ -1202,7 +1351,7 @@ export default function GameApp({
           );
         })()}
 
-      {showRandomizer && (
+      {showRandomizer && !showPhonesModal && (
         <FirstPlayerRandomizer
           players={players}
           onPicked={setFirstPlayerId}
@@ -1228,9 +1377,22 @@ export default function GameApp({
         <ShowOnTvModal
           room={tvRoom}
           error={tvError}
-          onRetry={startTv}
-          onStop={stopTv}
+          onRetry={() => startTv(true)}
+          onStop={phonesOn ? null : stopTv}
           onClose={() => setShowTvModal(false)}
+        />
+      )}
+
+      {showPhonesModal && (
+        <PhonesModal
+          room={tvRoom}
+          error={tvError}
+          players={players}
+          seats={phoneSeats}
+          starting={showRandomizer}
+          onRetry={() => startTv(false)}
+          onTurnOff={turnOffPhones}
+          onClose={() => setShowPhonesModal(false)}
         />
       )}
 

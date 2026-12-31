@@ -1,4 +1,16 @@
-import { pgTable, uuid, text, timestamp, integer, uniqueIndex, boolean, jsonb } from "drizzle-orm/pg-core";
+import {
+  bigserial,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 export const players = pgTable("players", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -134,6 +146,43 @@ export const tvRooms = pgTable("tv_rooms", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Phone controllers for a room: which player each connected phone is.
+// `seatKey` lives only on that phone; claiming the seat again (new phone,
+// cleared browser) replaces it, which retires the old one.
+export const tableSeats = pgTable(
+  "table_seats",
+  {
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => tvRooms.id, { onDelete: "cascade" }),
+    playerId: uuid("player_id").notNull(),
+    seatKey: uuid("seat_key").notNull().defaultRandom(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.roomId, t.playerId] })]
+);
+
+// What phones asked for ("-3 life", "pass"), in order. The board applies
+// them; keeping them here means a tap survives the board being briefly
+// asleep. `id` comes from the phone so a retried send can't count twice.
+export const tableActions = pgTable(
+  "table_actions",
+  {
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => tvRooms.id, { onDelete: "cascade" }),
+    id: text("id").notNull(),
+    seq: bigserial("seq", { mode: "number" }).notNull(),
+    playerId: uuid("player_id").notNull(),
+    gameId: uuid("game_id").notNull(),
+    action: jsonb("action").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.roomId, t.id] }),
+    index("table_actions_room_seq_idx").on(t.roomId, t.seq),
+  ]
+);
 
 export const tournaments = pgTable("tournaments", {
   id: uuid("id").primaryKey().defaultRandom(),

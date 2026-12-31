@@ -29,6 +29,11 @@ export type GameSnapshot = {
   hasPassedOnce: boolean;
   roundNumber: number;
   events: GameEventInput[];
+  // Phone controllers: whether they're on, and which of their requests are
+  // already counted in the totals above, so a refresh can't count one twice.
+  phonesOn?: boolean;
+  tableCursor?: number;
+  acks?: string[];
 };
 
 export function saveGameSnapshot(snapshot: Omit<GameSnapshot, "version">) {
