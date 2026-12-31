@@ -9,6 +9,8 @@ export type TvPlayer = {
   radiation: number;
 };
 
+export type Horn = { id: string; from: string; to: string };
+
 export type TvGame = {
   phase: "playing" | "paused" | "finished";
   // Changes with every new game, so the TV starts fresh on a rematch
@@ -29,6 +31,9 @@ export type TvGame = {
   acks?: string[];
   // Who can still take back the last turn pass, if anyone.
   undoPassPlayerId?: string | null;
+  // Someone just honked at the player whose turn it was. Gone after a few
+  // seconds, so a phone that wakes up later stays quiet.
+  horn?: Horn | null;
 };
 
 export type SetupDeck = { id: string; name: string; colors: string | null };

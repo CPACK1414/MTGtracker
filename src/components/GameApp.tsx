@@ -56,8 +56,9 @@ import {
   storePhonesWanted,
   storeTvRoom,
 } from "@/lib/tvHost";
-import type { TvRoom, TvSetup, TvState } from "@/lib/tv";
+import type { Horn, TvRoom, TvSetup, TvState } from "@/lib/tv";
 import { ACKS_KEPT, ACKS_SENT, turnKey, type TableActionMessage } from "@/lib/table";
+import { playHorn, useHornReady } from "@/lib/horn";
 import { useTableHost } from "@/lib/useTableHost";
 import type { SetupPhones } from "@/lib/useSetupPhones";
 import { useWakeLock } from "@/lib/useWakeLock";
@@ -96,6 +97,9 @@ export type TournamentPodContext = {
 
 const CHANGE_BATCH_WINDOW_MS = 10000;
 const LIVE_SNAPSHOT_PUSH_MS = 20000;
+const HORN_SHOWN_MS = 4000;
+// About as long as the horn, so a pile-on is one honk, not a stutter.
+const HONK_GAP_MS = 2500;
 
 function tvPlayers(players: Player[], poison: CounterMap, radiation: CounterMap) {
   return players.map((p) => ({
@@ -169,6 +173,14 @@ export default function GameApp({
   // The table setup screen, as phones should see it while it's open.
   const [setup, setSetup] = useState<TvSetup | null>(null);
   const creatingRoomRef = useRef(false);
+  const [horn, setHorn] = useState<Horn | null>(null);
+  const lastHonkRef = useRef(0);
+  useHornReady();
+  useEffect(() => {
+    if (!horn) return;
+    const timer = setTimeout(() => setHorn(null), HORN_SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [horn]);
   const [tournamentPod, setTournamentPod] = useState<TournamentPodContext | null>(
     initialTournamentPod ?? null
   );
@@ -394,6 +406,7 @@ export default function GameApp({
 
     const player = players.find((p) => p.id === playerId);
     if (!player || finished) return;
+    if (action.type === "horn") return honk(playerId, action.to);
     if (player.eliminated) {
       if (action.type === "revive") revivePlayer(playerId);
       return;
@@ -426,6 +439,16 @@ export default function GameApp({
     }
   }
 
+  // Sounds on the phone of whoever's turn it is, or right here if their
+  // phone is asleep or they don't have one.
+  function honk(from: string, to: string) {
+    const now = Date.now();
+    if (to !== currentTurnPlayerId || from === to || now - lastHonkRef.current < HONK_GAP_MS) return;
+    lastHonkRef.current = now;
+    setHorn({ id: crypto.randomUUID(), from, to });
+    if (!phoneSeats[to]) playHorn();
+  }
+
   function tvState(): TvState {
     if (players && activeGameSessionId) {
       return {
@@ -442,6 +465,7 @@ export default function GameApp({
         connected: Object.keys(phoneSeats).filter((id) => phoneSeats[id]),
         acks: acks.slice(-ACKS_SENT),
         undoPassPlayerId: remoteUndoPlayerId(),
+        horn,
       };
     }
     if (setup) return setup;
@@ -491,6 +515,7 @@ export default function GameApp({
     phoneSeats,
     acks,
     lastPass,
+    horn,
   ]);
 
   function openTvModal() {
@@ -1332,6 +1357,13 @@ export default function GameApp({
               onRevive={() => revivePlayer(p.id)}
               onRotate={() => rotatePlayer(p.id)}
               onOpenCounters={() => setCounterModalPlayerId(p.id)}
+              onHonk={
+                !phonesOn
+                  ? undefined
+                  : currentTurnPlayerId && currentTurnPlayerId !== p.id
+                  ? () => honk(p.id, currentTurnPlayerId)
+                  : null
+              }
             />
           );
 

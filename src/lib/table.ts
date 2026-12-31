@@ -13,6 +13,9 @@ export type TableAction =
   | { type: "undoPass" }
   | { type: "out"; reason: EliminationReason }
   | { type: "revive" }
+  // `to` is whose turn it was, so a honk that arrives late can't go to
+  // whoever is next.
+  | { type: "horn"; to: string }
   | SetupAction;
 
 // Before the game starts, while the board is on table setup.
@@ -70,6 +73,8 @@ export function parseTableAction(value: unknown): TableAction | null {
       return typeof a.turn === "string" ? { type: a.type, turn: a.turn.slice(0, 80) } : null;
     case "out":
       return REASONS.includes(a.reason) ? { type: a.type, reason: a.reason } : null;
+    case "horn":
+      return typeof a.to === "string" ? { type: a.type, to: a.to.slice(0, 64) } : null;
     case "undoPass":
     case "revive":
       return { type: a.type };

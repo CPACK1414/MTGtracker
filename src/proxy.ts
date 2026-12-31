@@ -34,6 +34,6 @@ export const config = {
     // for e.g. /mtg-logo.png gets redirected to /signin instead of
     // served, which silently breaks the image rather than erroring
     // loudly (a well-known proxy/middleware gotcha).
-    "/((?!api|_next/static|_next/image|favicon\\.ico|signin(?:/|$)|t(?:/|$)|tournament(?:/|$)|live(?:/|$)|tv(?:/|$)|join(?:/|$)|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|webmanifest|css|js|txt|xml|json|woff2?|ttf|map)$).*)",
+    "/((?!api|_next/static|_next/image|favicon\\.ico|signin(?:/|$)|t(?:/|$)|tournament(?:/|$)|live(?:/|$)|tv(?:/|$)|join(?:/|$)|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|webmanifest|css|js|txt|xml|json|woff2?|ttf|map|mp3)$).*)",
   ],
 };

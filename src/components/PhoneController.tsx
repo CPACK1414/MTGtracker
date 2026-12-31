@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import ConfirmModal from "@/components/ConfirmModal";
 import { StepperRow } from "@/components/CounterModal";
 import EliminationModal from "@/components/EliminationModal";
 import PhoneSetup from "@/components/PhoneSetup";
+import { playHorn, useHornReady } from "@/lib/horn";
 import { LIFE_TICK_DURATION_MS, useAnimatedNumber, useLifeDelta } from "@/lib/lifeAnimation";
 import { playDecrementSound, playIncrementSound } from "@/lib/sound";
 import { takeSpot } from "@/lib/spot";
@@ -15,6 +16,8 @@ import { useController, type Seat } from "@/lib/useController";
 import { useHoldRepeat } from "@/lib/useHoldRepeat";
 import { FAILURES_BEFORE_WARNING, STALE_AFTER_MS, useNow, useRoomFeed } from "@/lib/useRoomFeed";
 import { useWakeLock } from "@/lib/useWakeLock";
+
+const HONK_REST_MS = 3000;
 
 const seatStorageKey = (roomId: string) => `mtg-tracker:seat:v1:${roomId}`;
 
@@ -50,6 +53,7 @@ function Controller({ roomId }: { roomId: string }) {
   const { feed, refresh } = useRoomFeed(roomId, seat?.seatKey ?? null);
   const now = useNow();
   useWakeLock(true);
+  useHornReady();
 
   function changeSeat(next: Seat | null) {
     storeSeat(roomId, next);
@@ -226,6 +230,23 @@ function Pad({
   const [pickingReason, setPickingReason] = useState(false);
   const minusHold = useHoldRepeat();
   const plusHold = useHoldRepeat();
+
+  const [hornResting, setHornResting] = useState(false);
+  useEffect(() => {
+    if (!hornResting) return;
+    const timer = setTimeout(() => setHornResting(false), HONK_REST_MS);
+    return () => clearTimeout(timer);
+  }, [hornResting]);
+
+  // Someone honked at this phone. One from before this screen opened is old news.
+  const honk = game.horn?.to === seat.playerId ? game.horn : null;
+  const honkId = honk?.id ?? null;
+  const heardRef = useRef(honkId);
+  useEffect(() => {
+    if (!honkId || honkId === heardRef.current) return;
+    heardRef.current = honkId;
+    playHorn();
+  }, [honkId]);
 
   const me = game.players.find((p) => p.id === seat.playerId)!;
   const life = useAnimatedNumber(me.life, LIFE_TICK_DURATION_MS);
@@ -411,7 +432,29 @@ function Pad({
             ? `${current.name}'s turn`
             : "Rolling for first player"}
         </button>
+        {/* Stays put on your own turn, so reaching for it can't hit Pass. */}
+        <button
+          disabled={locked || myTurn || !current || hornResting}
+          aria-label={current && !myTurn ? `Honk at ${current.name}` : "Honk"}
+          onClick={() => {
+            if (!current) return;
+            send({ type: "horn", to: current.id });
+            setHornResting(true);
+          }}
+          className="w-20 shrink-0 rounded-2xl bg-amber-500/20 text-3xl active:scale-95 disabled:opacity-30"
+        >
+          📯
+        </button>
       </div>
+
+      {honk && (
+        <div
+          role="alert"
+          className="pointer-events-none fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-40 animate-bounce rounded-3xl bg-amber-400 px-4 py-4 text-center text-xl font-black text-black"
+        >
+          📯 {game.players.find((p) => p.id === honk.from)?.name ?? "Someone"} says it&apos;s your turn!
+        </div>
+      )}
 
       {pickingReason && (
         <EliminationModal

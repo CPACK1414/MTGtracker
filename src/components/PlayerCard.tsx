@@ -71,6 +71,7 @@ export default function PlayerCard({
   onRevive,
   onRotate,
   onOpenCounters,
+  onHonk,
 }: {
   player: Player;
   isLethal: boolean;
@@ -84,6 +85,9 @@ export default function PlayerCard({
   onRevive: () => void;
   onRotate: () => void;
   onOpenCounters: () => void;
+  // Honks at whoever's turn it is. Null while there's nobody to honk at;
+  // left out when the horn isn't in use.
+  onHonk?: (() => void) | null;
 }) {
   const minusHold = useHoldRepeat();
   const plusHold = useHoldRepeat();
@@ -184,6 +188,16 @@ export default function PlayerCard({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1 tablet:gap-2">
+          {onHonk !== undefined && (
+            <button
+              onClick={onHonk ?? undefined}
+              disabled={!onHonk}
+              aria-label={`${player.name}: honk`}
+              className={`rounded-full bg-neutral-800 active:scale-95 disabled:opacity-30 tablet:h-14 tablet:w-14 tablet:p-0 tablet:text-2xl ${ICON_BUTTON_SIZE[tier]}`}
+            >
+              📯
+            </button>
+          )}
           <button
             onClick={onRotate}
             aria-label="Rotate this player's card"
