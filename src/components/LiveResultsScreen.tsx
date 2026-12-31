@@ -9,9 +9,12 @@ const POLL_MS = 20000;
 export default function LiveResultsScreen({
   tournamentId,
   initial,
+  onBack,
 }: {
   tournamentId: string;
   initial: { round: number; pods: TournamentLivePodView[] };
+  // Only when opened inside the app rather than from its own link.
+  onBack?: () => void;
 }) {
   const [state, setState] = useState(initial);
 
@@ -25,7 +28,15 @@ export default function LiveResultsScreen({
   }, [tournamentId]);
 
   return (
-    <div className="min-h-screen bg-neutral-950 px-4 py-6">
+    <div className="min-h-0 flex-1 overflow-y-auto bg-neutral-950 px-4 py-6">
+      {onBack && (
+        <button
+          onClick={onBack}
+          className="mb-2 min-h-12 rounded-full bg-neutral-800 px-6 text-base font-semibold text-neutral-300 active:scale-95"
+        >
+          ← Back
+        </button>
+      )}
       <h1 className="mb-4 text-center text-base font-bold text-white">
         Live Results — Round {state.round}
       </h1>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import LiveResultsLink from "@/components/LiveResultsLink";
 import { getTournamentState, type TournamentStateView } from "@/app/tournamentActions";
 import type { PlayerProfile } from "@/lib/library";
 
@@ -84,14 +85,7 @@ export default function TournamentBracketScreen({
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-col items-center gap-1 border-b border-neutral-800 px-4 py-3 text-center">
         <h1 className="text-base font-bold text-white">Round {state.currentRound} — Waiting</h1>
-        <a
-          href={`/tournament/${state.id}/live`}
-          target="_blank"
-          rel="noreferrer"
-          className="text-xs text-indigo-400 underline"
-        >
-          Live Results
-        </a>
+        <LiveResultsLink tournamentId={state.id} />
       </header>
 
       <div className="flex-1 overflow-y-auto px-4 py-4">
