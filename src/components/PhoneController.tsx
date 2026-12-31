@@ -5,9 +5,10 @@ import ConfirmModal from "@/components/ConfirmModal";
 import { StepperRow } from "@/components/CounterModal";
 import EliminationModal from "@/components/EliminationModal";
 import PhoneSetup from "@/components/PhoneSetup";
+import { PhoneVoting } from "@/components/Voting";
 import { playHorn, useHornReady } from "@/lib/horn";
 import { LIFE_TICK_DURATION_MS, useAnimatedNumber, useLifeDelta } from "@/lib/lifeAnimation";
-import { playDecrementSound, playIncrementSound } from "@/lib/sound";
+import { playDecrementSound, playIncrementSound, playTurnSound, useSoundReady } from "@/lib/sound";
 import { takeSpot } from "@/lib/spot";
 import { predictAction, turnKey } from "@/lib/table";
 import type { TvGame, TvSetup } from "@/lib/tv";
@@ -54,6 +55,7 @@ function Controller({ roomId }: { roomId: string }) {
   const now = useNow();
   useWakeLock(true);
   useHornReady();
+  useSoundReady();
 
   function changeSeat(next: Seat | null) {
     storeSeat(roomId, next);
@@ -258,6 +260,14 @@ function Pad({
   const locked = finished || offline !== null;
   const disabled = locked || me.eliminated;
   const myTurn = !finished && game.currentTurnPlayerId === me.id;
+  const hadTurnRef = useRef(myTurn);
+  const undoingRef = useRef(false);
+  useEffect(() => {
+    // Taking your own pass back isn't news to you.
+    if (myTurn && !hadTurnRef.current && !undoingRef.current) playTurnSound();
+    if (myTurn) undoingRef.current = false;
+    hadTurnRef.current = myTurn;
+  }, [myTurn]);
   const current = game.players.find((p) => p.id === game.currentTurnPlayerId);
   const winner = finished ? game.players.find((p) => p.id === game.winnerId) : undefined;
   const lethal =
@@ -410,7 +420,10 @@ function Pad({
       <div className="flex shrink-0 gap-2">
         {game.undoPassPlayerId === me.id && !locked && (
           <button
-            onClick={() => send({ type: "undoPass" })}
+            onClick={() => {
+              undoingRef.current = true;
+              send({ type: "undoPass" });
+            }}
             className="rounded-2xl bg-neutral-800 px-5 text-sm font-bold text-neutral-200 active:scale-95"
           >
             Undo
@@ -456,7 +469,18 @@ function Pad({
         </div>
       )}
 
-      {pickingReason && (
+      {game.voting && (
+        <PhoneVoting
+          players={game.players}
+          playerId={me.id}
+          winnerName={winner ? (winner.id === me.id ? "You win!" : `${winner.name} wins!`) : null}
+          voting={game.voting}
+          offline={offline}
+          onCast={(ballot) => send({ type: "vote", ...ballot })}
+        />
+      )}
+
+      {pickingReason && !finished && (
         <EliminationModal
           playerName={me.name}
           rotation={0}

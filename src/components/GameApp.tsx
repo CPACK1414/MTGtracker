@@ -12,7 +12,7 @@ import {
   type EliminationReason,
 } from "@/lib/types";
 import type { PlayerProfile } from "@/lib/library";
-import { createDeck, getPlayersWithDecks, saveGame, type GameEventInput } from "@/app/actions";
+import { createDeck, getPlayersWithDecks, saveGame, saveVotes, type GameEventInput } from "@/app/actions";
 import {
   createTournament,
   markPodStarted,
@@ -37,6 +37,8 @@ import RotatableCard from "@/components/RotatableCard";
 import FirstPlayerRandomizer from "@/components/FirstPlayerRandomizer";
 import EndGameModal from "@/components/EndGameModal";
 import VictoryFlourish from "@/components/VictoryFlourish";
+import { BoardVoting } from "@/components/Voting";
+import { VOTE_QUESTIONS, tallyVotes, type Ballot, type Voting } from "@/lib/votes";
 import ConfirmModal from "@/components/ConfirmModal";
 import CounterModal from "@/components/CounterModal";
 import EliminationModal from "@/components/EliminationModal";
@@ -100,6 +102,7 @@ const LIVE_SNAPSHOT_PUSH_MS = 20000;
 const HORN_SHOWN_MS = 4000;
 // About as long as the horn, so a pile-on is one honk, not a stutter.
 const HONK_GAP_MS = 2500;
+const VOTE_RETRY_MS = 4000;
 
 function tvPlayers(players: Player[], poison: CounterMap, radiation: CounterMap) {
   return players.map((p) => ({
@@ -158,7 +161,16 @@ export default function GameApp({
   const [showAbandonConfirm, setShowAbandonConfirm] = useState(false);
   const [victoryFlourish, setVictoryFlourish] = useState<string | null>(null);
   // Frozen at the moment the game is won, for the TV's win screen.
-  const [finished, setFinished] = useState<{ winnerId: string; elapsedSeconds: number } | null>(null);
+  const [finished, setFinished] = useState<{
+    // The saved game, which the votes belong to.
+    savedGameId: string;
+    winnerId: string;
+    elapsedSeconds: number;
+    ballots: Record<string, Ballot>;
+    // Someone asked for the results before everyone had voted.
+    revealed: boolean;
+  } | null>(null);
+  const [ballotPlayerId, setBallotPlayerId] = useState<string | null>(null);
   const [tvRoom, setTvRoom] = useState<TvRoom | null>(() => loadTvRoom());
   const [showTvModal, setShowTvModal] = useState(false);
   const [tvError, setTvError] = useState(false);
@@ -175,6 +187,8 @@ export default function GameApp({
   const creatingRoomRef = useRef(false);
   const [horn, setHorn] = useState<Horn | null>(null);
   const lastHonkRef = useRef(0);
+  // When each player last pressed the horn.
+  const honkPressesRef = useRef<Record<string, number>>({});
   useHornReady();
   useEffect(() => {
     if (!horn) return;
@@ -405,7 +419,9 @@ export default function GameApp({
     setAcks([...acks, id].slice(-ACKS_KEPT));
 
     const player = players.find((p) => p.id === playerId);
-    if (!player || finished) return;
+    if (!player) return;
+    if (action.type === "vote") return castVote(playerId, action);
+    if (finished) return;
     if (action.type === "horn") return honk(playerId, action.to);
     if (player.eliminated) {
       if (action.type === "revive") revivePlayer(playerId);
@@ -439,11 +455,44 @@ export default function GameApp({
     }
   }
 
+  function votingNow(): Voting | null {
+    if (!finished || !players) return null;
+    const voted = Object.keys(finished.ballots);
+    const done = finished.revealed || voted.length === players.length;
+    return { voted, results: done ? tallyVotes(Object.values(finished.ballots)) : null };
+  }
+
+  function castVote(voterId: string, votes: Ballot) {
+    const voting = votingNow();
+    if (!finished || !players || !voting || voting.results || voting.voted.includes(voterId)) return;
+    const allowed = (id: string | null) => (id !== voterId && players.some((p) => p.id === id) ? id : null);
+    const ballot: Ballot = { hated: allowed(votes.hated), best: allowed(votes.best) };
+    setFinished({ ...finished, ballots: { ...finished.ballots, [voterId]: ballot } });
+
+    const rows = VOTE_QUESTIONS.flatMap(({ key }) => {
+      const playerId = ballot[key];
+      return playerId ? { id: crypto.randomUUID(), question: key, playerId } : [];
+    });
+    if (rows.length === 0) return;
+    const save = (triesLeft: number) => {
+      saveVotes(finished.savedGameId, rows).catch(() => {
+        if (triesLeft > 0) setTimeout(() => save(triesLeft - 1), VOTE_RETRY_MS);
+      });
+    };
+    save(5);
+  }
+
   // Sounds on the phone of whoever's turn it is, or right here if their
   // phone is asleep or they don't have one.
   function honk(from: string, to: string) {
     const now = Date.now();
-    if (to !== currentTurnPlayerId || from === to || now - lastHonkRef.current < HONK_GAP_MS) return;
+    if (to !== currentTurnPlayerId || from === to) return;
+    // Two people honking at once both get the credit, even though it only
+    // sounds once. Hammering the button doesn't count extra.
+    if (now - (honkPressesRef.current[from] ?? 0) < HONK_GAP_MS) return;
+    honkPressesRef.current[from] = now;
+    eventsRef.current.push({ elapsedSeconds: elapsedSecondsNow(), type: "honk", playerId: from });
+    if (now - lastHonkRef.current < HONK_GAP_MS) return;
     lastHonkRef.current = now;
     setHorn({ id: crypto.randomUUID(), from, to });
     if (!phoneSeats[to]) playHorn();
@@ -466,6 +515,7 @@ export default function GameApp({
         acks: acks.slice(-ACKS_SENT),
         undoPassPlayerId: remoteUndoPlayerId(),
         horn,
+        voting: votingNow(),
       };
     }
     if (setup) return setup;
@@ -1104,7 +1154,14 @@ export default function GameApp({
         .then(setLibraryPlayers)
         .catch(() => {});
       setShowEndGame(false);
-      setFinished({ winnerId: winner.id, elapsedSeconds: durationSeconds });
+      setBallotPlayerId(null);
+      setFinished({
+        savedGameId: gameId,
+        winnerId: winner.id,
+        elapsedSeconds: durationSeconds,
+        ballots: {},
+        revealed: false,
+      });
       setVictoryFlourish(winner.name);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : "Couldn't save the game. Try again.");
@@ -1514,6 +1571,19 @@ export default function GameApp({
         <VictoryFlourish
           winnerName={victoryFlourish}
           onPlayAgain={tournamentPod ? undefined : playAgain}
+          voting={
+            finished && (
+              <BoardVoting
+                players={players}
+                phones={phonesOn ? Object.keys(phoneSeats).filter((id) => phoneSeats[id]) : []}
+                voting={votingNow()!}
+                voterId={ballotPlayerId}
+                onPickVoter={setBallotPlayerId}
+                onCast={castVote}
+                onReveal={() => setFinished({ ...finished, revealed: true })}
+              />
+            )
+          }
           onMainMenu={() => {
             const finishedPod = tournamentPod;
             setVictoryFlourish(null);

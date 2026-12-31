@@ -1,5 +1,6 @@
 import type { TvGame, TvSetup } from "@/lib/tv";
 import { MAX_POD_SIZE, type EliminationReason } from "@/lib/types";
+import type { Ballot } from "@/lib/votes";
 
 // Everything a phone can do, always to its own player only.
 export type TableAction =
@@ -16,6 +17,8 @@ export type TableAction =
   // `to` is whose turn it was, so a honk that arrives late can't go to
   // whoever is next.
   | { type: "horn"; to: string }
+  // Everyone's after-game vote, all questions at once.
+  | ({ type: "vote" } & Ballot)
   | SetupAction;
 
 // Before the game starts, while the board is on table setup.
@@ -55,6 +58,8 @@ const REASONS: EliminationReason[] = ["commanderDamage", "combatDamage", "poison
 const MAX_DELTA = 1000;
 const CARD_ART = /^https:\/\/[a-z]+\.scryfall\.(io|com)\/[\w./?=&%-]{1,300}$/;
 
+const voteFor = (id: unknown) => (typeof id === "string" ? id.slice(0, 64) : null);
+
 const isDelta = (n: unknown) =>
   typeof n === "number" && Number.isInteger(n) && n !== 0 && Math.abs(n) <= MAX_DELTA;
 
@@ -75,6 +80,8 @@ export function parseTableAction(value: unknown): TableAction | null {
       return REASONS.includes(a.reason) ? { type: a.type, reason: a.reason } : null;
     case "horn":
       return typeof a.to === "string" ? { type: a.type, to: a.to.slice(0, 64) } : null;
+    case "vote":
+      return { type: a.type, hated: voteFor(a.hated), best: voteFor(a.best) };
     case "undoPass":
     case "revive":
       return { type: a.type };
@@ -120,7 +127,7 @@ export function predictAction(game: TvGame, playerId: string, action: TableActio
     ...game,
     players: game.players.map((p) => (p.id === playerId ? { ...p, ...change } : p)),
   });
-  if (me.eliminated && !["revive", "undoPass"].includes(action.type)) return game;
+  if (me.eliminated && !["revive", "undoPass", "vote"].includes(action.type)) return game;
 
   switch (action.type) {
     case "life":
@@ -152,6 +159,10 @@ export function predictAction(game: TvGame, playerId: string, action: TableActio
     }
     case "revive":
       return withMe({ eliminated: false });
+    case "vote":
+      return game.voting && !game.voting.voted.includes(playerId)
+        ? { ...game, voting: { ...game.voting, voted: [...game.voting.voted, playerId] } }
+        : game;
     default:
       return game;
   }

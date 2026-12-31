@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { getReportingData, type DateRange, type ReportingData } from "@/app/actions";
 import { MAX_POD_SIZE, MIN_POD_SIZE } from "@/lib/types";
 import { formatHoursMinutes } from "@/lib/format";
+import { VOTE_QUESTIONS } from "@/lib/votes";
 import PlayerHistoryModal from "@/components/PlayerHistoryModal";
 
 type Scope = "player" | "deck";
@@ -871,6 +872,24 @@ function FunStatsView({ stats }: { stats: ReportingData["funStats"] }) {
         <DamageDealtCard totalDamage={stats.totalDamage} />
       </CollapsibleSection>
 
+      <CollapsibleSection title="Votes" emoji="🗳️">
+        {VOTE_QUESTIONS.map((q) => (
+          <RankedFunStatCard
+            key={q.key}
+            emoji={q.emoji}
+            label={q.title}
+            explainer={`Votes for "${q.ask}"`}
+            unitSingular="vote"
+            unitPlural="votes"
+            ranks={stats.votes[q.key].map((r) => ({
+              rank: r.rank,
+              count: r.count,
+              names: r.entries.map((e) => displayName(e.name, e.screenName)),
+            }))}
+          />
+        ))}
+      </CollapsibleSection>
+
       <CollapsibleSection title="Turns & Pace" emoji="⏱️">
         <FunStatCard
           emoji="🕰️"
@@ -891,6 +910,18 @@ function FunStatsView({ stats }: { stats: ReportingData["funStats"] }) {
           label="Speed Demon"
           explainer="Fastest average turn time"
           ranks={stats.speedDemon}
+        />
+        <RankedFunStatCard
+          emoji="📯"
+          label="Horn Honker"
+          explainer="Most presses of the horn button"
+          unitSingular="honk"
+          unitPlural="honks"
+          ranks={stats.mostHonks.map((r) => ({
+            rank: r.rank,
+            count: r.count,
+            names: r.entries.map((e) => displayName(e.name, e.screenName)),
+          }))}
         />
         <AvgTurnsPerGameCard avgTurnsPerGame={stats.avgTurnsPerGame} />
         <FunStatCard

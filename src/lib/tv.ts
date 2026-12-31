@@ -1,3 +1,5 @@
+import type { Voting } from "@/lib/votes";
+
 export type TvPlayer = {
   id: string;
   name: string;
@@ -34,6 +36,8 @@ export type TvGame = {
   // Someone just honked at the player whose turn it was. Gone after a few
   // seconds, so a phone that wakes up later stays quiet.
   horn?: Horn | null;
+  // The after-game vote, once the game is won.
+  voting?: Voting | null;
 };
 
 export type SetupDeck = { id: string; name: string; colors: string | null };

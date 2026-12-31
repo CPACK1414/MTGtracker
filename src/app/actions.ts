@@ -4,6 +4,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { commanderDamage, decks, gameEvents, gameParticipants, games, players } from "@/db/schema";
 import { STARTING_LIFE, type EliminationReason } from "@/lib/types";
+import { VOTE_QUESTIONS, type VoteQuestion } from "@/lib/votes";
 import type { Deck, PlayerProfile } from "@/lib/library";
 import { sendPlayerWelcomeEmail } from "@/lib/welcomeEmail";
 
@@ -258,7 +259,8 @@ export async function getDeckPodMatchup(
 
 export type GameEventInput = {
   elapsedSeconds: number;
-  type: "change" | "eliminated" | "revived" | "turnEnded";
+  // "honk" is that player pressing the horn.
+  type: "change" | "eliminated" | "revived" | "turnEnded" | "honk";
   playerId: string;
   lifeDelta?: number;
   commanderDamageDelta?: number;
@@ -399,6 +401,8 @@ export type FunStats = {
     hits: { type: "commanderDamage" | "combatDamage"; receiver: FunStatEntry }[];
   } | null;
   biggestTarget: FunStatRank[];
+  mostHonks: FunStatRank[];
+  votes: Record<VoteQuestion, FunStatRank[]>;
   totalDamage: { commanderDamage: number; combatDamage: number; poisonDamage: number };
   longestTurnEver: { durationSeconds: number; entries: FunStatEntry[] } | null;
   longestTurnAvg: FunStatRank[];
@@ -408,6 +412,35 @@ export type FunStats = {
   reapersTurn: FunStatRank[];
   biggestComeback: { minLife: number; entries: FunStatEntry[] } | null;
 };
+
+// One player's after-game votes. Each comes with its own id, so sending it
+// again after a dropped connection can't count it twice.
+export async function saveVotes(
+  gameId: string,
+  votes: { id: string; question: VoteQuestion; playerId: string }[]
+): Promise<void> {
+  const [[game], participants] = await Promise.all([
+    db.select({ durationSeconds: games.durationSeconds }).from(games).where(eq(games.id, gameId)),
+    db
+      .select({ playerId: gameParticipants.playerId })
+      .from(gameParticipants)
+      .where(eq(gameParticipants.gameId, gameId)),
+  ]);
+  if (!game) return;
+
+  const rows = votes.flatMap((v) => {
+    const question = VOTE_QUESTIONS.find((q) => q.key === v.question);
+    if (!question || !participants.some((p) => p.playerId === v.playerId)) return [];
+    return {
+      id: v.id,
+      gameId,
+      elapsedSeconds: game.durationSeconds ?? 0,
+      type: question.eventType,
+      playerId: v.playerId,
+    };
+  });
+  if (rows.length > 0) await db.insert(gameEvents).values(rows).onConflictDoNothing();
+}
 
 export type ReportingData = {
   players: PlayerStats[];
@@ -829,6 +862,14 @@ export async function getReportingData(
   }
   const biggestTarget = topPlayerRanks(firstEliminatedCounts, 1);
 
+  function eventCounts(type: string): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const e of allEvents) {
+      if (e.type === type) counts.set(e.playerId, (counts.get(e.playerId) ?? 0) + 1);
+    }
+    return counts;
+  }
+
   const totalCommanderDamage = allCommanderDamage.reduce((sum, d) => sum + d.amount, 0);
   const totalCombatDamage = allEvents.reduce(
     (sum, e) => sum + (e.type === "change" && e.lifeDelta && e.lifeDelta < 0 ? -e.lifeDelta : 0),
@@ -1015,6 +1056,8 @@ export async function getReportingData(
     firstPlayerWinRate,
     biggestHit,
     biggestTarget,
+    mostHonks: topPlayerRanks(eventCounts("honk")),
+    votes: { hated: topPlayerRanks(eventCounts("voteHated")), best: topPlayerRanks(eventCounts("voteBest")) },
     totalDamage,
     longestTurnEver,
     longestTurnAvg,
@@ -1197,8 +1240,10 @@ export type GamePlayByPlay = {
   flatEntries: GamePlayByPlayEntry[];
 };
 
+const PLAY_TYPES = ["change", "eliminated", "revived", "turnEnded"];
+
 export async function getGamePlayByPlay(gameId: string): Promise<GamePlayByPlay> {
-  const [rows, participantRows] = await Promise.all([
+  const [allRows, participantRows] = await Promise.all([
     db.select().from(gameEvents).where(eq(gameEvents.gameId, gameId)).orderBy(gameEvents.elapsedSeconds),
     db
       .select()
@@ -1207,6 +1252,8 @@ export async function getGamePlayByPlay(gameId: string): Promise<GamePlayByPlay>
       .orderBy(gameParticipants.seatOrder),
   ]);
 
+  // Honks and votes aren't plays; they only count toward Fun Stats.
+  const rows = allRows.filter((r) => PLAY_TYPES.includes(r.type));
   const playerIds = Array.from(
     new Set([...rows.map((r) => r.playerId), ...participantRows.map((p) => p.playerId)])
   );
