@@ -48,7 +48,7 @@ export default function TvScoreboard({ roomId }: { roomId: string }) {
     );
   } else if (!state) {
     content = <Message title="Connecting…" />;
-  } else if (state.phase === "waiting") {
+  } else if (state.phase === "waiting" || state.phase === "setup") {
     content = <Message title="Waiting for the next game" detail="It'll show up here on its own." />;
   } else {
     content = <Board key={state.gameId} game={state} feed={feed} now={now} />;

@@ -6,6 +6,7 @@ import { MAX_POD_SIZE, MIN_POD_SIZE, type PodSelection } from "@/lib/types";
 import type { Rotation } from "@/lib/layout";
 import { createDeck } from "@/app/actions";
 import PodPlayerRow from "@/components/PodPlayerRow";
+import type { SetupPhones } from "@/lib/useSetupPhones";
 import TableSetupScreen from "@/components/TableSetupScreen";
 
 export default function PodSetupScreen({
@@ -14,16 +15,14 @@ export default function PodSetupScreen({
   onBack,
   onManagePlayers,
   onStart,
-  phonesOn,
-  onChangePhonesOn,
+  phones,
 }: {
   players: PlayerProfile[];
   onChangePlayers: (updater: (prev: PlayerProfile[]) => PlayerProfile[]) => void;
   onBack: () => void;
   onManagePlayers: () => void;
-  onStart: (selections: PodSelection[], rotations: Rotation[]) => void;
-  phonesOn: boolean;
-  onChangePhonesOn: (on: boolean) => void;
+  onStart: (selections: PodSelection[], rotations: Rotation[], phonesJoined: boolean) => void;
+  phones: SetupPhones;
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showTableSetup, setShowTableSetup] = useState(false);
@@ -71,8 +70,7 @@ export default function PodSetupScreen({
         onBack={() => setShowTableSetup(false)}
         onStart={onStart}
         onAddDeck={addDeck}
-        phonesOn={phonesOn}
-        onChangePhonesOn={onChangePhonesOn}
+        phones={phones}
       />
     );
   }

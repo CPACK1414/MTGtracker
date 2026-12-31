@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getLayoutTemplate, getValidRotations, gridTemplateAreas, type Rotation } from "@/lib/layout";
 import type { PlayerProfile, Deck } from "@/lib/library";
 import type { PodSelection } from "@/lib/types";
@@ -8,7 +8,10 @@ import RotatableCard from "@/components/RotatableCard";
 import ColorPips from "@/components/ColorPips";
 import DeckForm from "@/components/DeckForm";
 import DeckInfoModal from "@/components/DeckInfoModal";
+import SeatQr from "@/components/SeatQr";
 import { ordinal } from "@/lib/format";
+import type { TableAction } from "@/lib/table";
+import { useSetupPhones, type SetupPhones } from "@/lib/useSetupPhones";
 
 // A pre-filled seat for a rematch: who sits there and (for "same decks")
 // which deck they're on. A null deckId drops that seat at deck selection.
@@ -22,15 +25,15 @@ export default function TableSetupScreen({
   onBack,
   onStart,
   onAddDeck,
-  phonesOn,
-  onChangePhonesOn,
+  phones,
 }: {
   players: PlayerProfile[];
   initialSeats?: SeatPreset[];
   initialRotations?: Rotation[];
   title?: string;
   onBack?: () => void;
-  onStart: (ordered: PodSelection[], rotations: Rotation[]) => void;
+  // `phonesJoined`: at least one player is using their own phone.
+  onStart: (ordered: PodSelection[], rotations: Rotation[], phonesJoined: boolean) => void;
   onAddDeck: (
     playerId: string,
     name: string,
@@ -39,8 +42,7 @@ export default function TableSetupScreen({
     artCropUrl: string | null,
     flavorText: string | null
   ) => Promise<Deck>;
-  phonesOn: boolean;
-  onChangePhonesOn: (on: boolean) => void;
+  phones: SetupPhones;
 }) {
   const template = getLayoutTemplate(players.length);
 
@@ -63,6 +65,86 @@ export default function TableSetupScreen({
     template.placements.map((p, i) => initialRotations?.[i] ?? p.rotation)
   );
   const [showInfoAt, setShowInfoAt] = useState<boolean[]>(() => players.map(() => false));
+  // Seats showing their code again, and seats whose owner is using a phone
+  // but whose deck is being picked here on the board anyway.
+  const [showCodeAt, setShowCodeAt] = useState<boolean[]>(() => players.map(() => false));
+  const [pickHereAt, setPickHereAt] = useState<boolean[]>(() => players.map(() => false));
+
+  // Where everyone sits right now, for work that finishes later.
+  const seatPlayerIdRef = useRef(seatPlayerId);
+  useLayoutEffect(() => {
+    seatPlayerIdRef.current = seatPlayerId;
+  });
+
+  const phoneSeats = useSetupPhones(
+    phones,
+    players.map((p) => {
+      const seat = seatPlayerId.indexOf(p.id);
+      const deck = seat === -1 ? undefined : p.decks.find((d) => d.id === seatDeckId[seat]);
+      return {
+        id: p.id,
+        name: p.screenName?.trim() || p.name,
+        commander: deck ? deck.commander ?? deck.name : null,
+        artCropUrl: deck?.artCropUrl ?? null,
+        seat: seat === -1 ? null : seat,
+        deck: deck ? { id: deck.id, name: deck.name, colors: deck.colors } : null,
+        ready: seat !== -1 && seatReady[seat],
+        decks: p.decks.map((d) => ({ id: d.id, name: d.name, colors: d.colors })),
+      };
+    }),
+    applyPhoneAction
+  );
+
+  function applyPhoneAction(playerId: string, action: TableAction): Promise<unknown> | void {
+    const player = players.find((p) => p.id === playerId);
+    if (!player) return;
+    const seat = seatPlayerId.indexOf(playerId);
+
+    if (action.type === "sit") {
+      if (action.seat === null) {
+        if (seat !== -1) clearSeat(seat);
+      } else if (action.seat < players.length && seatPlayerId[action.seat] === null) {
+        const deckId = seat === -1 ? null : seatDeckId[seat];
+        if (seat !== -1) clearSeat(seat);
+        clearSeat(action.seat);
+        setAt(setSeatPlayerId, action.seat, playerId);
+        setAt(setSeatDeckId, action.seat, deckId);
+      }
+      return;
+    }
+    if (seat === -1) return;
+    switch (action.type) {
+      case "deck":
+        if (action.deckId !== null && !player.decks.some((d) => d.id === action.deckId)) return;
+        setAt(setSeatDeckId, seat, action.deckId);
+        setAt(setAddingDeckAt, seat, false);
+        setAt(setSeatReady, seat, false);
+        return;
+      case "addDeck": {
+        const { commander, colors, artCropUrl, flavorText } = action;
+        return onAddDeck(playerId, commander, commander, colors, artCropUrl, flavorText).then((deck) => {
+          const now = seatPlayerIdRef.current.indexOf(playerId);
+          if (now === -1) return;
+          setAt(setSeatDeckId, now, deck.id);
+          setAt(setAddingDeckAt, now, false);
+          setAt(setSeatReady, now, false);
+        });
+      }
+      case "ready":
+        if (seatDeckId[seat] !== null) setAt(setSeatReady, seat, action.ready);
+        return;
+    }
+  }
+
+  function clearSeat(seatIndex: number) {
+    setAt(setSeatPlayerId, seatIndex, null);
+    setAt(setSeatDeckId, seatIndex, null);
+    setAt(setSeatReady, seatIndex, false);
+    setAt(setAddingDeckAt, seatIndex, false);
+    setAt(setShowInfoAt, seatIndex, false);
+    setAt(setShowCodeAt, seatIndex, false);
+    setAt(setPickHereAt, seatIndex, false);
+  }
 
   useEffect(() => {
     if (players.length > 0 && seatReady.length === players.length && seatReady.every(Boolean)) {
@@ -80,7 +162,7 @@ export default function TableSetupScreen({
           artCropUrl: deck?.artCropUrl ?? null,
         };
       });
-      onStart(ordered, rotations);
+      onStart(ordered, rotations, players.some((p) => p.id in phoneSeats));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seatReady]);
@@ -154,9 +236,7 @@ export default function TableSetupScreen({
       setAt(setSeatDeckId, seatIndex, null);
       return;
     }
-    if (seatPlayerId[seatIndex] !== null) {
-      setAt(setSeatPlayerId, seatIndex, null);
-    }
+    clearSeat(seatIndex);
   }
 
   return (
@@ -185,10 +265,10 @@ export default function TableSetupScreen({
           <button
             key={option.label}
             role="radio"
-            aria-checked={phonesOn === option.on}
-            onClick={() => onChangePhonesOn(option.on)}
+            aria-checked={phones.on === option.on}
+            onClick={() => phones.onChange(option.on)}
             className={`flex-1 rounded-full py-2 ${
-              phonesOn === option.on ? "bg-emerald-500 text-white" : "text-neutral-400"
+              phones.on === option.on ? "bg-emerald-500 text-white" : "text-neutral-400"
             }`}
           >
             {option.label}
@@ -209,6 +289,24 @@ export default function TableSetupScreen({
           const player = seatPlayerId[i] ? players.find((p) => p.id === seatPlayerId[i]) : null;
           const deck = player && seatDeckId[i] ? player.decks.find((d) => d.id === seatDeckId[i]) : null;
           const canGoBack = seatPlayerId[i] !== null;
+          const hasPhone = Boolean(player && phoneSeats[player.id]);
+          const showCode = showCodeAt[i] && phones.on && !hasPhone;
+          const names = players.map((p) => {
+            const claimedElsewhere = seatPlayerId.some((id, idx) => id === p.id && idx !== i);
+            return (
+              <button
+                key={p.id}
+                disabled={claimedElsewhere}
+                onClick={() => claimSeat(i, p.id)}
+                className={`flex items-center justify-center rounded-xl px-2 py-2 text-center text-xs font-semibold leading-tight ${
+                  claimedElsewhere ? "bg-neutral-800/40 text-neutral-600" : "bg-neutral-800 text-white active:scale-95"
+                }`}
+              >
+                {p.name}
+                {p.screenName ? ` (${p.screenName})` : ""}
+              </button>
+            );
+          });
 
           return (
             <RotatableCard key={i} rotation={rotations[i]} style={{ gridArea: placement.area }}>
@@ -240,8 +338,20 @@ export default function TableSetupScreen({
                   )}
                   {player && (
                     <span className="min-w-0 flex-1 truncate text-center text-xs font-bold text-white">
+                      {hasPhone && "📱 "}
                       {player.name}
                     </span>
+                  )}
+                  {player && phones.on && !hasPhone && (
+                    <button
+                      onClick={() => setAt(setShowCodeAt, i, !showCode)}
+                      aria-label={showCode ? "Hide code" : `Show ${player.name}'s code`}
+                      className={`shrink-0 rounded-full px-2 py-1.5 text-sm active:scale-95 ${
+                        showCode ? "bg-emerald-500/25" : "bg-neutral-800"
+                      }`}
+                    >
+                      📱
+                    </button>
                   )}
                   <button
                     onClick={() => rotateSeat(i)}
@@ -253,33 +363,32 @@ export default function TableSetupScreen({
                 </div>
 
                 <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-                  {!player ? (
+                  {!player && phones.on ? (
+                    <SeatQr phones={phones} seatIndex={i}>
+                      <p className="text-center text-sm font-bold text-white">Scan to join</p>
+                      <p className="text-center text-xs text-neutral-500">No phone? Tap your name</p>
+                      <div className="grid min-h-0 auto-rows-fr grid-cols-2 gap-1.5 overflow-y-auto">{names}</div>
+                    </SeatQr>
+                  ) : player && showCode ? (
+                    <SeatQr phones={phones} seatIndex={i}>
+                      <p className="text-center text-sm font-bold text-white">Scan to use your phone</p>
+                    </SeatQr>
+                  ) : !player ? (
                     <div className="flex min-h-0 flex-1 flex-col gap-1.5">
                       <p className="mb-1 text-center text-xs font-semibold uppercase tracking-wide text-neutral-500">
                         Who&apos;s sitting here?
                       </p>
-                      <div className="grid flex-1 grid-cols-2 gap-1.5">
-                        {players.map((p) => {
-                          const claimedElsewhere = seatPlayerId.some(
-                            (id, idx) => id === p.id && idx !== i
-                          );
-                          return (
-                            <button
-                              key={p.id}
-                              disabled={claimedElsewhere}
-                              onClick={() => claimSeat(i, p.id)}
-                              className={`flex items-center justify-center rounded-xl px-2 py-2 text-center text-xs font-semibold leading-tight ${
-                                claimedElsewhere
-                                  ? "bg-neutral-800/40 text-neutral-600"
-                                  : "bg-neutral-800 text-white active:scale-95"
-                              }`}
-                            >
-                              {p.name}
-                              {p.screenName ? ` (${p.screenName})` : ""}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <div className="grid flex-1 grid-cols-2 gap-1.5">{names}</div>
+                    </div>
+                  ) : !deck && hasPhone && !pickHereAt[i] && !addingDeckAt[i] ? (
+                    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-center">
+                      <p className="text-lg font-bold text-white">Picking a deck…</p>
+                      <button
+                        onClick={() => setAt(setPickHereAt, i, true)}
+                        className="rounded-full bg-neutral-800 px-4 py-2 text-xs font-semibold text-neutral-400 active:scale-95"
+                      >
+                        Pick here instead
+                      </button>
                     </div>
                   ) : !deck ? (
                     <div className="flex flex-1 flex-col gap-2">

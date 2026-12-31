@@ -2,6 +2,8 @@
 
 /* iPad-sized or bigger. Checking both directions leaves out phones held
    sideways, which are wide but short. */
+/* Inside a size container that is wider than it is tall. */
+@custom-variant wide (@container (orientation: landscape));
 @custom-variant tablet (@media (min-width: 600px) and (min-height: 600px));
 
 html,

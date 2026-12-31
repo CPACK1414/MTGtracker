@@ -1,13 +1,15 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import ConfirmModal from "@/components/ConfirmModal";
 import { StepperRow } from "@/components/CounterModal";
 import EliminationModal from "@/components/EliminationModal";
+import PhoneSetup from "@/components/PhoneSetup";
 import { LIFE_TICK_DURATION_MS, useAnimatedNumber, useLifeDelta } from "@/lib/lifeAnimation";
 import { playDecrementSound, playIncrementSound } from "@/lib/sound";
-import { turnKey } from "@/lib/table";
-import type { TvGame } from "@/lib/tv";
+import { takeSpot } from "@/lib/spot";
+import { predictAction, turnKey } from "@/lib/table";
+import type { TvGame, TvSetup } from "@/lib/tv";
 import { COMMANDER_DAMAGE_LETHAL, POISON_LETHAL } from "@/lib/types";
 import { useController, type Seat } from "@/lib/useController";
 import { useHoldRepeat } from "@/lib/useHoldRepeat";
@@ -90,19 +92,14 @@ function Controller({ roomId }: { roomId: string }) {
   let offline: string | null = null;
   if (feed.failures >= FAILURES_BEFORE_WARNING) offline = "Reconnecting…";
   else if (state.phase === "paused") offline = "Game paused";
-  else if (state.phase === "playing" && now && now - feed.receivedAt > STALE_AFTER_MS) offline = "Board is offline";
+  else if (now && now - feed.receivedAt > STALE_AFTER_MS && state.phase !== "finished") offline = "Board is offline";
 
-  return (
-    <Pad
-      key={`${seat.seatKey}:${state.gameId}`}
-      roomId={roomId}
-      seat={seat}
-      confirmed={state}
-      offline={offline}
-      refresh={refresh}
-      onSeatLost={loseSeat}
-      onLeave={() => changeSeat(null)}
-    />
+  const key = `${seat.seatKey}:${state.gameId}`;
+  const common = { roomId, seat, offline, refresh, onSeatLost: loseSeat, onLeave: () => changeSeat(null) };
+  return state.phase === "setup" ? (
+    <PhoneSetup key={key} confirmed={state} {...common} />
+  ) : (
+    <Pad key={key} confirmed={state} {...common} />
   );
 }
 
@@ -122,7 +119,7 @@ function SeatPicker({
   onSeat,
 }: {
   roomId: string;
-  game: TvGame;
+  game: TvGame | TvSetup;
   notice: string | null;
   onSeat: (seat: Seat) => void;
 }) {
@@ -215,7 +212,17 @@ function Pad({
   onSeatLost: () => void;
   onLeave: () => void;
 }) {
-  const { game, send } = useController({ roomId, seat, game: confirmed, refresh, onSeatLost });
+  const { game, send } = useController({
+    roomId,
+    seat,
+    game: confirmed,
+    predict: predictAction,
+    refresh,
+    onSeatLost,
+  });
+  // The game is already going, so which code was scanned doesn't matter.
+  useEffect(() => void takeSpot(), []);
+
   const [pickingReason, setPickingReason] = useState(false);
   const minusHold = useHoldRepeat();
   const plusHold = useHoldRepeat();

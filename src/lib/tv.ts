@@ -31,9 +31,37 @@ export type TvGame = {
   undoPassPlayerId?: string | null;
 };
 
+export type SetupDeck = { id: string; name: string; colors: string | null };
+
+export type SetupPlayer = {
+  id: string;
+  name: string;
+  // Of the chosen deck.
+  commander: string | null;
+  artCropUrl: string | null;
+  // Which spot on the board they're sitting at, once they've sat down.
+  seat: number | null;
+  // An empty id means the board is still saving this new deck.
+  deck: SetupDeck | null;
+  ready: boolean;
+  decks: SetupDeck[];
+};
+
+// The board is on its table setup screen with phones on: everyone sits
+// down, picks a deck and readies up, from their phone or on the board.
+export type TvSetup = {
+  phase: "setup";
+  // Stands in for a game id, so taps meant for another setup are ignored.
+  gameId: string;
+  controllers: true;
+  players: SetupPlayer[];
+  connected: string[];
+  acks: string[];
+};
+
 // What the scoring device tells the TV. "waiting" is any time between
 // games; "ended" is the host switching the scoreboard off.
-export type TvState = TvGame | { phase: "waiting" } | { phase: "ended" };
+export type TvState = TvGame | TvSetup | { phase: "waiting" } | { phase: "ended" };
 
 export type TvRoom = {
   id: string;

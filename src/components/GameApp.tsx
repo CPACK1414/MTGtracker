@@ -46,10 +46,20 @@ import GameHistoryScreen from "@/components/GameHistoryScreen";
 import ShowOnTvModal from "@/components/ShowOnTvModal";
 import BoardCard from "@/components/BoardCard";
 import PhonesModal from "@/components/PhonesModal";
-import { createTvRoom, forgetTvRoom, isTvRoomFresh, loadTvRoom, sendToTv, storeTvRoom } from "@/lib/tvHost";
-import type { TvRoom, TvState } from "@/lib/tv";
+import {
+  createTvRoom,
+  forgetTvRoom,
+  isTvRoomFresh,
+  loadPhonesWanted,
+  loadTvRoom,
+  sendToTv,
+  storePhonesWanted,
+  storeTvRoom,
+} from "@/lib/tvHost";
+import type { TvRoom, TvSetup, TvState } from "@/lib/tv";
 import { ACKS_KEPT, ACKS_SENT, turnKey, type TableActionMessage } from "@/lib/table";
 import { useTableHost } from "@/lib/useTableHost";
+import type { SetupPhones } from "@/lib/useSetupPhones";
 import { useWakeLock } from "@/lib/useWakeLock";
 import { useConfirmUnload } from "@/lib/useConfirmUnload";
 import {
@@ -156,6 +166,9 @@ export default function GameApp({
   // Phone requests already dealt with, newest last.
   const [acks, setAcks] = useState<string[]>([]);
   const tableCursorRef = useRef(0);
+  // The table setup screen, as phones should see it while it's open.
+  const [setup, setSetup] = useState<TvSetup | null>(null);
+  const creatingRoomRef = useRef(false);
   const [tournamentPod, setTournamentPod] = useState<TournamentPodContext | null>(
     initialTournamentPod ?? null
   );
@@ -431,6 +444,7 @@ export default function GameApp({
         undoPassPlayerId: remoteUndoPlayerId(),
       };
     }
+    if (setup) return setup;
     // Stepped away mid-game — keep the score up rather than blanking the TV.
     if (activeSnapshot) {
       return {
@@ -455,7 +469,7 @@ export default function GameApp({
     if (!tvRoom) return;
     const push = () => sendToTv(tvRoom, tvState());
     push();
-    if (!players || finished) return;
+    if (players ? finished : !setup) return;
     const interval = setInterval(push, LIVE_SNAPSHOT_PUSH_MS);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -472,6 +486,7 @@ export default function GameApp({
     activeGameSessionId,
     finished,
     activeSnapshot,
+    setup,
     phonesOn,
     phoneSeats,
     acks,
@@ -512,6 +527,38 @@ export default function GameApp({
     setPhonesOn(false);
     setShowPhonesModal(false);
     if (!tvOn) stopTv();
+  }
+
+  // Table setup shows its codes right away, so it needs the room up front.
+  function preparePhoneRoom() {
+    if (creatingRoomRef.current || (tvRoom && isTvRoomFresh(tvRoom))) return;
+    creatingRoomRef.current = true;
+    setTvError(false);
+    createTvRoom(false)
+      .then(setTvRoom)
+      .catch(() => setTvError(true))
+      .finally(() => {
+        creatingRoomRef.current = false;
+      });
+  }
+
+  const setupPhones: SetupPhones = {
+    on: phonesOn,
+    onChange: (on) => {
+      storePhonesWanted(on);
+      if (on) setPhonesOn(true);
+      else turnOffPhones();
+    },
+    room: tvRoom,
+    error: tvError,
+    prepareRoom: preparePhoneRoom,
+    cursorRef: tableCursorRef,
+    onSetup: setSetup,
+  };
+
+  function openNewGame() {
+    setPhonesOn(loadPhonesWanted());
+    setHomeScreen("newGame");
   }
 
   function nextTurnPlayerId(afterId: string): string | null {
@@ -592,9 +639,12 @@ export default function GameApp({
     return map;
   }, [players, damage]);
 
-  function startGame(selections: PodSelection[], customRotations?: Rotation[]) {
+  function startGame(selections: PodSelection[], customRotations: Rotation[], phonesJoined: boolean) {
     activeGameRef.current = true;
-    setShowPhonesModal(phonesOn);
+    setShowPhonesModal(false);
+    // Nobody scanned a code, so this is an ordinary one-device game. The 📱
+    // button can still turn phones on later.
+    if (phonesOn && !phonesJoined) turnOffPhones();
     setActiveGameSessionId(crypto.randomUUID());
     setFinished(null);
     // A TV paired at some earlier game night shouldn't pick up this game.
@@ -603,7 +653,7 @@ export default function GameApp({
       forgetTvRoom();
       setTvRoom(null);
     }
-    if (phonesOn && (staleRoom || !tvRoom)) startTv(false);
+    if (phonesOn && phonesJoined && (staleRoom || !tvRoom)) startTv(false);
     const newPlayers = makePlayers(selections);
     setPlayers(newPlayers);
     setDamage(makeEmptyDamage(newPlayers));
@@ -615,7 +665,7 @@ export default function GameApp({
     const template = getLayoutTemplate(newPlayers.length);
     const initialRotations: Record<string, Rotation> = {};
     newPlayers.forEach((p, i) => {
-      initialRotations[p.id] = customRotations?.[i] ?? template.placements[i]?.rotation ?? 0;
+      initialRotations[p.id] = customRotations[i] ?? template.placements[i]?.rotation ?? 0;
     });
     setRotations(initialRotations);
     setGameStartedAt(Date.now());
@@ -634,9 +684,9 @@ export default function GameApp({
     eventsRef.current = [];
   }
 
-  function startTournamentPodGame(selections: PodSelection[], customRotations?: Rotation[]) {
+  function startTournamentPodGame(selections: PodSelection[], customRotations: Rotation[], phonesJoined: boolean) {
     if (tournamentPod) markPodStarted(tournamentPod.podId).catch(() => {});
-    startGame(selections, customRotations);
+    startGame(selections, customRotations, phonesJoined);
   }
 
   function addDeckForTournamentPod(
@@ -1051,8 +1101,7 @@ export default function GameApp({
           onBack={tournamentPod.mode === "organizer" ? () => setTournamentPod(null) : undefined}
           onStart={startTournamentPodGame}
           onAddDeck={addDeckForTournamentPod}
-          phonesOn={phonesOn}
-          onChangePhonesOn={setPhonesOn}
+          phones={setupPhones}
         />
       );
     }
@@ -1108,13 +1157,12 @@ export default function GameApp({
               setRematch(null);
               setHomeScreen("welcome");
             }}
-            onStart={(selections, seatRotations) => {
+            onStart={(selections, seatRotations, phonesJoined) => {
               setRematch(null);
-              startGame(selections, seatRotations);
+              startGame(selections, seatRotations, phonesJoined);
             }}
             onAddDeck={addDeckToLibrary}
-            phonesOn={phonesOn}
-            onChangePhonesOn={setPhonesOn}
+            phones={setupPhones}
           />
         );
       }
@@ -1127,8 +1175,7 @@ export default function GameApp({
           onBack={() => setHomeScreen("welcome")}
           onManagePlayers={() => setHomeScreen("library")}
           onStart={startGame}
-          phonesOn={phonesOn}
-          onChangePhonesOn={setPhonesOn}
+          phones={setupPhones}
         />
       );
     }
@@ -1159,7 +1206,7 @@ export default function GameApp({
             if (activeSnapshot) {
               setShowEraseActiveGameConfirm(true);
             } else {
-              setHomeScreen("newGame");
+              openNewGame();
             }
           }}
           onLibrary={() => setHomeScreen("library")}
@@ -1180,7 +1227,7 @@ export default function GameApp({
               clearGameSnapshot();
               setActiveSnapshot(null);
               setShowEraseActiveGameConfirm(false);
-              setHomeScreen("newGame");
+              openNewGame();
             }}
           />
         )}

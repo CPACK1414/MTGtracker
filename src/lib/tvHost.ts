@@ -1,7 +1,26 @@
 import { TV_ROOM_TTL_MS, type TvRoom, type TvState } from "@/lib/tv";
 
 const STORAGE_KEY = "mtg-tracker:tv-room:v1";
+const PHONES_KEY = "mtg-tracker:phones:v1";
 const RETRY_MS = 3000;
+
+// Whether new games offer everyone's phones. On until someone at this device
+// picks "One device", then whatever they picked last.
+export function loadPhonesWanted(): boolean {
+  try {
+    return window.localStorage.getItem(PHONES_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function storePhonesWanted(on: boolean) {
+  try {
+    window.localStorage.setItem(PHONES_KEY, on ? "on" : "off");
+  } catch {
+    // Only means being asked again next time.
+  }
+}
 
 export function isTvRoomFresh(room: TvRoom): boolean {
   return Date.now() - room.createdAt < TV_ROOM_TTL_MS;

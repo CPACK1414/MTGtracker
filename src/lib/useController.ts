@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { predictAction, type SentAction, type TableAction } from "@/lib/table";
-import type { TvGame } from "@/lib/tv";
+import type { SentAction, TableAction } from "@/lib/table";
 
 const RETRY_MS = 2000;
 // Sent but the board hasn't confirmed it: send again (repeats are ignored).
@@ -26,19 +25,22 @@ function merge(last: Pending | undefined, action: TableAction): TableAction | nu
 
 // A phone's taps on their way to the board. Returns the game as it will
 // look once the board has caught up, so the phone never waits on the network.
-export function useController({
+// `predict` has to be the same function every time.
+export function useController<Game extends { gameId: string; acks?: string[] }>({
   roomId,
   seat,
   game,
+  predict,
   refresh,
   onSeatLost,
 }: {
   roomId: string;
   seat: Seat;
-  game: TvGame;
+  game: Game;
+  predict: (game: Game, playerId: string, action: TableAction) => Game;
   refresh: () => void;
   onSeatLost: () => void;
-}): { game: TvGame; send: (action: TableAction) => void } {
+}): { game: Game; send: (action: TableAction) => void } {
   const { playerId, seatKey } = seat;
   const [pending, setPending] = useState<Pending[]>([]);
   // The queue the sender works from; `pending` mirrors it for rendering.
@@ -115,8 +117,8 @@ export function useController({
     const done = new Set(acks);
     return pending
       .filter((p) => p.gameId === gameId && !done.has(p.id))
-      .reduce((g, p) => predictAction(g, playerId, p.action), game);
-  }, [pending, game, gameId, acks, playerId]);
+      .reduce((g, p) => predict(g, playerId, p.action), game);
+  }, [pending, game, gameId, acks, playerId, predict]);
 
   const send = useCallback(
     (action: TableAction) => {

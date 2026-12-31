@@ -1,5 +1,5 @@
-import type { TvGame } from "@/lib/tv";
-import type { EliminationReason } from "@/lib/types";
+import type { TvGame, TvSetup } from "@/lib/tv";
+import { MAX_POD_SIZE, type EliminationReason } from "@/lib/types";
 
 // Everything a phone can do, always to its own player only.
 export type TableAction =
@@ -12,7 +12,22 @@ export type TableAction =
   | { type: "pass"; turn: string }
   | { type: "undoPass" }
   | { type: "out"; reason: EliminationReason }
-  | { type: "revive" };
+  | { type: "revive" }
+  | SetupAction;
+
+// Before the game starts, while the board is on table setup.
+export type SetupAction =
+  // `seat` is a spot on the board; null gets back up.
+  | { type: "sit"; seat: number | null }
+  | { type: "deck"; deckId: string | null }
+  | {
+      type: "addDeck";
+      commander: string;
+      colors: string;
+      artCropUrl: string | null;
+      flavorText: string | null;
+    }
+  | { type: "ready"; ready: boolean };
 
 export type SentAction = { id: string; gameId: string; action: TableAction };
 export type TableActionMessage = SentAction & { playerId: string };
@@ -35,6 +50,7 @@ export const ACKS_SENT = 100;
 
 const REASONS: EliminationReason[] = ["commanderDamage", "combatDamage", "poison", "scoop"];
 const MAX_DELTA = 1000;
+const CARD_ART = /^https:\/\/[a-z]+\.scryfall\.(io|com)\/[\w./?=&%-]{1,300}$/;
 
 const isDelta = (n: unknown) =>
   typeof n === "number" && Number.isInteger(n) && n !== 0 && Math.abs(n) <= MAX_DELTA;
@@ -57,6 +73,28 @@ export function parseTableAction(value: unknown): TableAction | null {
     case "undoPass":
     case "revive":
       return { type: a.type };
+    case "sit":
+      return a.seat === null || (Number.isInteger(a.seat) && a.seat >= 0 && a.seat < MAX_POD_SIZE)
+        ? { type: a.type, seat: a.seat }
+        : null;
+    case "deck":
+      return a.deckId === null || typeof a.deckId === "string"
+        ? { type: a.type, deckId: a.deckId && a.deckId.slice(0, 64) }
+        : null;
+    case "addDeck": {
+      const commander = typeof a.commander === "string" ? a.commander.trim().slice(0, 200) : "";
+      if (!commander) return null;
+      return {
+        type: a.type,
+        commander,
+        colors: typeof a.colors === "string" ? a.colors.trim().slice(0, 20) : "",
+        // Ends up in the board's styles, so only ever a card image address.
+        artCropUrl: typeof a.artCropUrl === "string" && CARD_ART.test(a.artCropUrl) ? a.artCropUrl : null,
+        flavorText: typeof a.flavorText === "string" ? a.flavorText.slice(0, 1000) : null,
+      };
+    }
+    case "ready":
+      return { type: a.type, ready: a.ready === true };
     default:
       return null;
   }
@@ -109,6 +147,40 @@ export function predictAction(game: TvGame, playerId: string, action: TableActio
     }
     case "revive":
       return withMe({ eliminated: false });
+    default:
+      return game;
+  }
+}
+
+// The same for table setup. Mirrors TableSetupScreen's handlers.
+export function predictSetup(setup: TvSetup, playerId: string, action: TableAction): TvSetup {
+  const me = setup.players.find((p) => p.id === playerId);
+  if (!me) return setup;
+  const withMe = (change: Partial<typeof me>): TvSetup => ({
+    ...setup,
+    players: setup.players.map((p) => (p.id === playerId ? { ...p, ...change } : p)),
+  });
+  const noDeck = { deck: null, commander: null, artCropUrl: null, ready: false };
+
+  switch (action.type) {
+    case "sit":
+      if (action.seat === null) return withMe({ ...noDeck, seat: null });
+      return setup.players.some((p) => p.seat === action.seat) ? setup : withMe({ seat: action.seat, ready: false });
+    case "deck": {
+      const deck = me.decks.find((d) => d.id === action.deckId);
+      return withMe(deck ? { ...noDeck, deck } : noDeck);
+    }
+    case "addDeck":
+      return withMe({
+        deck: { id: "", name: action.commander, colors: action.colors },
+        commander: action.commander,
+        artCropUrl: action.artCropUrl,
+        ready: false,
+      });
+    case "ready":
+      return me.deck ? withMe({ ready: action.ready }) : setup;
+    default:
+      return setup;
   }
 }
 

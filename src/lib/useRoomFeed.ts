@@ -98,7 +98,7 @@ export function useRoomFeed(roomId: string, seatKey: string | null = null) {
       // Slow right down once nothing has happened for a while, so a TV
       // left on overnight isn't asking every second.
       const dormant = Date.now() - lastActivity > DORMANT_AFTER_MS;
-      const live = current.state?.phase === "playing";
+      const live = current.state?.phase === "playing" || current.state?.phase === "setup";
       timer = setTimeout(
         poll,
         dormant && !seatKey

@@ -5,8 +5,9 @@ import { tableSeats, tvRooms } from "@/db/schema";
 import { publish } from "@/lib/realtime";
 import { TV_ROOM_TTL_MS, isUuid, type TvPoll, type TvState } from "@/lib/tv";
 
-const MAX_BODY_CHARS = 20_000;
-const PHASES = ["playing", "paused", "finished", "waiting", "ended"];
+// Table setup includes everyone's deck list.
+const MAX_BODY_CHARS = 60_000;
+const PHASES = ["playing", "paused", "finished", "waiting", "setup", "ended"];
 const NO_STORE = { "Cache-Control": "no-store" };
 
 const notFound = () => Response.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
